@@ -4,6 +4,7 @@ import { billing as billingApi } from '../api/endpoints';
 import { usePagination, useQuery } from '../hooks/useApi';
 import {
   Badge,
+  Callout,
   Card,
   CardHeader,
   DataTable,
@@ -120,15 +121,10 @@ export default function BillingPage() {
           </Card>
 
           {isLow && (
-            <Card className="border-amber-500/30 bg-amber-500/5 p-4">
-              <p className="text-sm font-medium text-amber-700 dark:text-amber-400">
-                Your balance is low
-              </p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Self-service top-up is not available yet. Contact your account manager to add
-                credit, and campaigns will resume automatically once it lands.
-              </p>
-            </Card>
+            <Callout tone="warning" title="Your balance is low">
+              Self-service top-up is not available yet. Contact your account manager to add
+              credit, and campaigns will resume automatically once it lands.
+            </Callout>
           )}
 
           <Card>
@@ -154,7 +150,7 @@ export default function BillingPage() {
                         <div className="flex items-center gap-2">
                           {Number(row.amount) >= 0 ? (
                             <ArrowUpRight
-                              className="h-4 w-4 text-emerald-600 dark:text-emerald-400"
+                              className="h-4 w-4 text-success"
                               aria-hidden
                             />
                           ) : (
@@ -197,7 +193,7 @@ export default function BillingPage() {
                         <span
                           className={`tabular-nums font-medium ${
                             Number(row.amount) >= 0
-                              ? 'text-emerald-600 dark:text-emerald-400'
+                              ? 'text-success'
                               : ''
                           }`}
                         >

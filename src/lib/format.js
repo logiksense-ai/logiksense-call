@@ -209,6 +209,19 @@ export const CAMPAIGN_STATUS_TONES = {
   archived: 'neutral',
 };
 
+/** A number's lifecycle (NumberStatus on the server). */
+export const NUMBER_STATUS_LABELS = {
+  active: 'Active',
+  retired: 'Retired',
+  released: 'Released',
+};
+
+export const NUMBER_STATUS_TONES = {
+  active: 'positive',
+  retired: 'neutral',
+  released: 'neutral',
+};
+
 export const HEALTH_LABELS = {
   healthy: 'Healthy',
   warning: 'Watch',
@@ -294,6 +307,14 @@ export const DELIVERY_STATUS_TONES = {
   pending: 'caution',
   delivered: 'positive',
   failed: 'critical',
+};
+
+/** Sentiment as voice providers report it; unknown words fall through as written. */
+export const SENTIMENT_LABELS = {
+  positive: 'Positive',
+  neutral: 'Neutral',
+  negative: 'Negative',
+  mixed: 'Mixed',
 };
 
 export const CALL_DIRECTION_LABELS = {

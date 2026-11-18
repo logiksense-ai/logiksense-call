@@ -9,6 +9,7 @@ import ProcessSelect from '../components/processes/ProcessSelect';
 import {
   Badge,
   Button,
+  Callout,
   Card,
   CardHeader,
   DataTable,
@@ -17,8 +18,10 @@ import {
   ErrorState,
   Field,
   Input,
+  Inset,
   PageHeader,
   Pagination,
+  SectionLabel,
   Select,
   Spinner,
 } from '../components/ui';
@@ -27,6 +30,8 @@ import {
   HEALTH_LABELS,
   HEALTH_TONES,
   INBOUND_POLICY_LABELS,
+  NUMBER_STATUS_LABELS,
+  NUMBER_STATUS_TONES,
   NUMBER_TYPE_LABELS,
   PROVIDER_LABELS,
   formatCurrency,
@@ -205,8 +210,8 @@ export default function NumbersPage() {
                   key: 'status',
                   header: 'Status',
                   render: (number) => (
-                    <Badge tone={number.status === 'active' ? 'positive' : 'neutral'}>
-                      {number.status}
+                    <Badge dot tone={NUMBER_STATUS_TONES[number.status] || 'neutral'}>
+                      {labelFor(NUMBER_STATUS_LABELS, number.status)}
                     </Badge>
                   ),
                 },
@@ -393,9 +398,7 @@ function BuyNumberDialog({ open, onClose, providers, onPurchased }) {
         <ErrorState error={purchase.error || search.error} />
 
         {needsRegistration && (
-          <p className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs">
-            <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-            <span>
+          <Callout size="sm" tone="warning">
               {labelFor(PROVIDER_LABELS, active)} numbers must be registered to a
               service address and an account holder before they can be bought —
               the address is given to emergency services. Add both under{' '}
@@ -403,8 +406,7 @@ function BuyNumberDialog({ open, onClose, providers, onPurchased }) {
                 Settings → Carrier
               </Link>
               .
-            </span>
-          </p>
+            </Callout>
         )}
 
         {notice && <ErrorState error={{ message: notice, isNotConfigured: true }} />}
@@ -497,10 +499,10 @@ function BuyNumberDialog({ open, onClose, providers, onPurchased }) {
           <Spinner label="Searching" />
         ) : search.data ? (
           search.data.length === 0 ? (
-            <p className="rounded-xl bg-muted px-3 py-2 text-sm text-muted-foreground">
+            <Inset className="px-3 py-2 text-muted-foreground">
               No numbers match that search in {filters.country}. Try a different
               {honours('state') ? ' state or number type' : ' area code'}.
-            </p>
+            </Inset>
           ) : (
             <ul className="max-h-56 space-y-1.5 overflow-y-auto">
               {search.data.map((item) => (
@@ -509,7 +511,7 @@ function BuyNumberDialog({ open, onClose, providers, onPurchased }) {
                     type="button"
                     onClick={() => setSelected(item.phone_number)}
                     className={cn(
-                      'flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2 text-left text-sm transition-colors',
+                      'flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left text-sm transition-colors',
                       selected === item.phone_number
                         ? 'border-primary bg-primary/5'
                         : 'border-border hover:bg-accent',
@@ -604,14 +606,14 @@ function NumberDetailDialog({ number, users = [], onClose, onChanged }) {
 
         {needsBridge && (
           <section>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <SectionLabel className="mb-2">
               Connection
-            </h3>
+            </SectionLabel>
             {/* A carrier that only supplies transport: the number is dialled
                 and answered through the voice engine over the carrier's SIP
                 trunk, and until that link exists it can do neither. */}
             {number.bridged ? (
-              <p className="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400">
+              <p className="flex items-center gap-2 text-sm text-success">
                 <Check className="h-4 w-4" aria-hidden />
                 Connected to the voice engine through the carrier trunk. Campaigns can dial from it and the AI can answer it.
               </p>
@@ -638,9 +640,9 @@ function NumberDetailDialog({ number, users = [], onClose, onChanged }) {
 
         {hasRole('supervisor') && (
           <section>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <SectionLabel className="mb-2">
               Assigned to
-            </h3>
+            </SectionLabel>
             {/* A person's number is theirs alone: it rings their device and is
                 never dialled by campaigns. "AI agents" puts it in the campaign
                 pool explicitly. Unassigned numbers are in that pool too. */}
@@ -664,9 +666,9 @@ function NumberDetailDialog({ number, users = [], onClose, onChanged }) {
               ))}
             </Select>
 
-            <h3 className="mb-2 mt-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <SectionLabel className="mb-2 mt-4">
               When someone rings it
-            </h3>
+            </SectionLabel>
             <Select
               value={number.inbound_policy || 'ai'}
               disabled={inbound.isPending || number.status !== 'active'}
@@ -690,9 +692,9 @@ function NumberDetailDialog({ number, users = [], onClose, onChanged }) {
 
             {(number.inbound_policy || 'ai') === 'ai' && aiCanAnswer && (
               <>
-                <h3 className="mb-2 mt-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                <SectionLabel className="mb-2 mt-4">
                   The AI answers with
-                </h3>
+                </SectionLabel>
                 <ProcessSelect
                   value={number.process_id ?? null}
                   disabled={inbound.isPending || number.status !== 'active'}
@@ -706,7 +708,7 @@ function NumberDetailDialog({ number, users = [], onClose, onChanged }) {
         )}
 
         {rotate.data && (
-          <div className="rounded-xl bg-muted p-3 text-sm">
+          <Inset>
             <p className="font-medium">
               {rotate.data.rotated ? 'Number rotated' : 'Number kept in service'}
             </p>
@@ -716,13 +718,13 @@ function NumberDetailDialog({ number, users = [], onClose, onChanged }) {
                 Replaced by {formatPhone(rotate.data.replacement_number)}
               </p>
             )}
-          </div>
+          </Inset>
         )}
 
         <section>
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <SectionLabel className="mb-2">
             Reputation
-          </h3>
+          </SectionLabel>
           <div className="grid grid-cols-2 gap-3 text-sm">
             <Detail label="Score" value={health?.score ?? 'Not scored'} />
             <Detail label="Status" value={labelFor(HEALTH_LABELS, health?.status)} />
@@ -747,9 +749,9 @@ function NumberDetailDialog({ number, users = [], onClose, onChanged }) {
         </section>
 
         <section>
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <SectionLabel className="mb-2">
             Caller identity
-          </h3>
+          </SectionLabel>
           <Detail
             label="STIR/SHAKEN"
             value={labelFor(ATTESTATION_LABELS, health?.attestation, 'Not confirmed')}
@@ -776,9 +778,9 @@ function NumberDetailDialog({ number, users = [], onClose, onChanged }) {
         </section>
 
         <section className="space-y-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          <SectionLabel>
             Actions
-          </h3>
+          </SectionLabel>
           <div className="flex flex-wrap gap-2">
             <Button
               variant="outline"

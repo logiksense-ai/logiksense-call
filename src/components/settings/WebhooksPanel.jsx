@@ -104,7 +104,7 @@ export function WebhookDeliveries({ canEdit }) {
       <ErrorState error={redeliver.error || test.error || query.error} />
 
       {test.data && (
-        <p className={test.data.delivered ? 'text-sm text-emerald-600 dark:text-emerald-400' : 'text-sm text-destructive'}>
+        <p className={test.data.delivered ? 'text-sm text-success' : 'text-sm text-destructive'}>
           {test.data.delivered
             ? `Delivered — the endpoint answered ${test.data.status_code}.`
             : test.data.error || `The endpoint answered ${test.data.status_code}.`}

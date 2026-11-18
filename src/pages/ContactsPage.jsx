@@ -10,6 +10,7 @@ import { cn } from '../lib/utils';
 import {
   Badge,
   Button,
+  Callout,
   Card,
   CardHeader,
   DataTable,
@@ -18,8 +19,10 @@ import {
   ErrorState,
   Field,
   Input,
+  Inset,
   PageHeader,
   Pagination,
+  SectionLabel,
   Select,
   Spinner,
 } from '../components/ui';
@@ -93,11 +96,11 @@ export default function ContactsPage() {
           // the operator needs to see and fix.
           <div className="flex items-start gap-1.5">
             <AlertTriangle
-              className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400"
+              className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning"
               aria-hidden
             />
             <div className="min-w-0">
-              <p className="text-xs font-medium text-amber-700 dark:text-amber-400">
+              <p className="text-xs font-medium text-warning">
                 Cannot be called
               </p>
               <p className="truncate text-xs text-muted-foreground" title={row.unreachable_reason}>
@@ -368,7 +371,7 @@ function EditContactDialog({ contact, onClose, onSaved }) {
               ({result.phone_country}).
             </p>
           ) : (
-            <p className="text-amber-700 dark:text-amber-400">{result.unreachable_reason}</p>
+            <p className="text-warning">{result.unreachable_reason}</p>
           )}
         </div>
       ) : (
@@ -577,38 +580,37 @@ function ImportReport({ report }) {
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-3 gap-3 text-center">
-        <div className="rounded-xl bg-muted p-3">
+        <Inset>
           <p className="text-lg font-semibold tabular-nums">{formatNumber(report.imported)}</p>
           <p className="text-xs text-muted-foreground">Added</p>
-        </div>
-        <div className="rounded-xl bg-muted p-3">
+        </Inset>
+        <Inset>
           <p className="text-lg font-semibold tabular-nums">{formatNumber(report.updated)}</p>
           <p className="text-xs text-muted-foreground">Updated</p>
-        </div>
-        <div className="rounded-xl bg-muted p-3">
+        </Inset>
+        <Inset>
           <p className="text-lg font-semibold tabular-nums">{formatNumber(report.skipped)}</p>
           <p className="text-xs text-muted-foreground">Skipped</p>
-        </div>
+        </Inset>
       </div>
 
       {report.unreachable > 0 && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-sm">
-          <p className="font-medium text-amber-700 dark:text-amber-400">
-            {formatNumber(report.unreachable)} contact
-            {report.unreachable === 1 ? '' : 's'} imported but cannot be called
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            They are saved so you can correct them. Campaigns will skip them until their
-            number can be read.
-          </p>
-        </div>
+        <Callout
+          tone="warning"
+          title={`${formatNumber(report.unreachable)} contact${
+            report.unreachable === 1 ? '' : 's'
+          } imported but cannot be called`}
+        >
+          They are saved so you can correct them. Campaigns will skip them until their number
+          can be read.
+        </Callout>
       )}
 
       {report.problems?.length > 0 && (
         <div>
-          <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          <SectionLabel as="p" className="mb-2">
             Rows needing attention
-          </p>
+          </SectionLabel>
           <ul className="max-h-56 space-y-1.5 overflow-y-auto text-xs">
             {report.problems.map((problem) => (
               <li
@@ -692,7 +694,7 @@ function CreateContactDialog({ open, onClose, onCreated }) {
               ({result.phone_country}).
             </p>
           ) : (
-            <p className="text-amber-700 dark:text-amber-400">{result.unreachable_reason}</p>
+            <p className="text-warning">{result.unreachable_reason}</p>
           )}
         </div>
       ) : (

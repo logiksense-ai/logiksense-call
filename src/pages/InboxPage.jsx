@@ -244,18 +244,18 @@ function MessageBubble({ message }) {
     <div className={cn('flex flex-col', isContact ? 'items-start' : 'items-end')}>
       <div
         className={cn(
-          'max-w-[75%] rounded-2xl px-3.5 py-2 text-sm leading-relaxed',
+          'max-w-[75%] rounded-lg px-3.5 py-2 text-sm leading-relaxed',
           isContact
             ? 'rounded-tl-sm bg-muted'
             : isBot
-              ? 'rounded-tr-sm border border-emerald-500/20 bg-emerald-500/10'
+              ? 'rounded-tr-sm border border-success/25 bg-success/5'
               : 'rounded-tr-sm bg-primary text-primary-foreground',
         )}
       >
         {/* Labelled from Chatwoot's own sender type, so an automated reply is
             never presented as a person's. */}
         {isBot && (
-          <p className="mb-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+          <p className="mb-0.5 text-[11px] font-semibold text-success">
             Automated reply
           </p>
         )}

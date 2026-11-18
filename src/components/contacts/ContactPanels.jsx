@@ -50,7 +50,7 @@ export function ContactHistory({ contactId }) {
     <div className="space-y-3">
       <ol className="space-y-2">
         {items.map((item) => (
-          <li key={`${item.kind}-${item.call_id || item.note_id || item.at}`} className="flex gap-3 rounded-xl border border-border p-3 text-sm">
+          <li key={`${item.kind}-${item.call_id || item.note_id || item.at}`} className="flex gap-3 rounded-lg border border-border p-3 text-sm">
             <HistoryIcon item={item} />
             <div className="min-w-0 flex-1">
               <HistoryLine item={item} />
@@ -173,7 +173,7 @@ export function ContactNotes({ contactId }) {
           {notes.map((note) => {
             const mine = note.author_user_id === user?.id;
             return (
-              <li key={note.id} className="rounded-xl border border-border p-3 text-sm">
+              <li key={note.id} className="rounded-lg border border-border p-3 text-sm">
                 <p className="whitespace-pre-wrap">{note.body}</p>
                 <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
                   <span title={formatDateTime(note.created_at)}>

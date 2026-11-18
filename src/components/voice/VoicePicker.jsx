@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Info, Pause, Play, Search, Volume2 } from 'lucide-react';
+import { Check, Pause, Play, Search, Volume2 } from 'lucide-react';
 import { voices as voicesApi } from '../../api/endpoints';
 import { useDebounced, useQuery } from '../../hooks/useApi';
 import { PROVIDER_LABELS, labelFor } from '../../lib/format';
@@ -7,6 +7,7 @@ import { cn } from '../../lib/utils';
 import {
   Badge,
   Button,
+  Callout,
   ErrorState,
   Field,
   Input,
@@ -128,7 +129,7 @@ export default function VoicePicker({ provider, value, onChange, disabled = fals
       )}
 
       {value?.voice_id && (
-        <div className="space-y-4 rounded-2xl border border-border bg-muted/30 p-4">
+        <div className="space-y-4 rounded-lg border border-border bg-muted/30 p-4">
           <Field
             label="Speech model"
             hint="Leave as the provider default unless you need a specific one."
@@ -216,13 +217,10 @@ function EngineNotice({ page, provider }) {
   if (page.supports_custom_voices) return null;
 
   return (
-    <p className="flex items-start gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-      <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-      <span>
+    <Callout size="sm">
         {labelFor(PROVIDER_LABELS, provider)} speaks ElevenLabs’ stock voices only. Voices you cloned or
         designed in your own ElevenLabs account are available on Vapi campaigns.
-      </span>
-    </p>
+      </Callout>
   );
 }
 
@@ -251,7 +249,7 @@ function VoiceCard({ voice, selected, onSelect, disabled }) {
   return (
     <div
       className={cn(
-        'flex items-start gap-3 rounded-xl border p-3 text-left transition-colors',
+        'flex items-start gap-3 rounded-lg border p-3 text-left transition-colors',
         selected ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/40',
       )}
     >

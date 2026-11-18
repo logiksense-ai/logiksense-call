@@ -1,196 +1,170 @@
-import React, { useState } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
-import {
-  BarChart3,
-  CreditCard,
-  Hash,
-  Inbox,
-  KeyRound,
-  LayoutDashboard,
-  LogOut,
-  Menu,
-  Moon,
-  PhoneCall,
-  PhoneOutgoing,
-  Radio,
-  ShieldBan,
-  Sun,
-  Users,
-  UsersRound,
-  Settings as SettingsIcon,
-  X,
-  Zap, Workflow } from 'lucide-react';
+import React, { useCallback, useState } from 'react';
+import { Link, NavLink, useLocation } from 'react-router-dom';
+import { Check, ChevronRight, ChevronsUpDown, LogOut, Menu as MenuIcon, Monitor, Moon, Search, Sun, X } from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
 import { useTheme } from '../../context/ThemeContext';
-import { isModuleEnabled, placeCallLabel } from '../../lib/productSurface';
+import { BRAND } from '../../lib/brand';
 import { cn } from '../../lib/utils';
 import { ROLE_LABELS, initials, labelFor } from '../../lib/format';
-import { Button } from '../ui';
+import { Avatar, Button, Kbd, Logo, Menu, MenuItem, MenuLabel, MenuSeparator } from '../ui';
+import CommandPalette, { useCommandPaletteShortcut } from './CommandPalette';
+import { itemForPath, visibleSections } from './navigation';
 
 /**
- * Application frame.
+ * Application frame: sidebar, top bar, content.
  *
- * Navigation is a list of real routes, so every screen is linkable, the browser
- * back button works and a refresh keeps you where you were. The previous shell
- * held the current screen in `useState` and switched on it, which meant one URL
- * for the whole application.
- *
- * Items are filtered by role: an agent is not shown a link that would return
- * 403 if they followed it.
+ * Navigation is a list of real routes (see ./navigation), filtered by role and
+ * enabled module: an agent is not shown a link that would return 403.
  */
 
-const NAV_SECTIONS = [
-  {
-    label: 'Calling',
-    items: [
-      { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
-      { to: '/campaigns', label: 'Campaigns', icon: PhoneCall },
-      { to: '/processes', label: 'Call processes', icon: Workflow },
-      { to: '/calls', label: 'Call history', icon: BarChart3 },
-      { to: '/dialer', label: placeCallLabel(), icon: PhoneOutgoing },
-    ],
-  },
-  {
-    label: 'Contacts',
-    items: [
-      { to: '/contacts', label: 'Contacts', icon: Users },
-      { to: '/suppressions', label: 'Do-not-call list', icon: ShieldBan },
-      { to: '/inbox', label: 'Shared inbox', icon: Inbox, module: 'inbox' },
-    ],
-  },
-  {
-    label: 'Operations',
-    items: [
-      { to: '/supervision', label: 'Live calls', icon: Radio, role: 'supervisor', module: 'supervision' },
-      { to: '/numbers', label: 'Phone numbers', icon: Hash },
-    ],
-  },
-  {
-    label: 'Organisation',
-    items: [
-      { to: '/billing', label: 'Billing', icon: CreditCard, module: 'billing' },
-      { to: '/team', label: 'Team', icon: UsersRound, role: 'admin', module: 'team' },
-      { to: '/rules', label: 'Rules', icon: Zap, role: 'supervisor', module: 'automations' },
-      { to: '/api-keys', label: 'API keys', icon: KeyRound, module: 'api_keys' },
-      { to: '/settings', label: 'Settings', icon: SettingsIcon },
-    ],
-  },
+const THEME_OPTIONS = [
+  { value: 'light', label: 'Light', icon: Sun },
+  { value: 'dark', label: 'Dark', icon: Moon },
+  { value: 'system', label: 'System', icon: Monitor },
 ];
 
 export default function AppShell({ children }) {
-  const { user, logout, hasRole } = useAuth();
-  const { isDark, toggleTheme } = useTheme();
+  const { hasRole } = useAuth();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const location = useLocation();
 
   // Close the drawer when navigating, or it stays over the page just arrived at.
   React.useEffect(() => setMobileNavOpen(false), [location.pathname]);
 
-  const sections = NAV_SECTIONS.map((section) => ({
-    ...section,
-    items: section.items.filter(
-      (item) => (!item.module || isModuleEnabled(item.module)) && (!item.role || hasRole(item.role)),
-    ),
-  })).filter((section) => section.items.length > 0);
+  const openPalette = useCallback(() => setPaletteOpen(true), []);
+  const closePalette = useCallback(() => setPaletteOpen(false), []);
+  useCommandPaletteShortcut(openPalette);
+
+  const sections = React.useMemo(() => visibleSections(hasRole), [hasRole]);
+  const current = itemForPath(sections, location.pathname);
+  const isDetail = Boolean(current && current.to !== location.pathname);
 
   return (
-    <div className="flex min-h-screen min-w-0 bg-background text-foreground">
+    <div className="flex min-h-screen min-w-0 bg-surface text-foreground">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:rounded-md focus:bg-popover focus:px-3 focus:py-2 focus:text-sm focus:shadow-popover"
+      >
+        Skip to content
+      </a>
+
       <Sidebar sections={sections} open={mobileNavOpen} onClose={() => setMobileNavOpen(false)} />
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-border bg-background/80 px-3 backdrop-blur sm:h-16 sm:gap-4 sm:px-4 lg:px-8">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="lg:hidden"
-            onClick={() => setMobileNavOpen(true)}
-            aria-label="Open navigation"
-          >
-            <Menu className="h-5 w-5" aria-hidden />
-          </Button>
-
-          <div className="ml-auto flex items-center gap-3">
+      <div className="flex min-w-0 flex-1 flex-col lg:py-2 lg:pr-2">
+        <div className="flex min-h-screen min-w-0 flex-1 flex-col bg-background lg:min-h-0 lg:rounded-xl lg:border lg:border-border lg:shadow-xs">
+          <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2 border-b border-border bg-background/85 px-3 backdrop-blur supports-[backdrop-filter]:bg-background/70 sm:px-4 lg:rounded-t-xl lg:px-6">
             <Button
               variant="ghost"
               size="sm"
-              onClick={toggleTheme}
-              aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+              className="-ml-1 h-8 w-8 px-0 lg:hidden"
+              onClick={() => setMobileNavOpen(true)}
+              aria-label="Open navigation"
             >
-              {isDark ? <Sun className="h-4 w-4" aria-hidden /> : <Moon className="h-4 w-4" aria-hidden />}
+              <MenuIcon aria-hidden />
             </Button>
 
-            <div className="flex items-center gap-3 border-l border-border pl-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary/10 text-sm font-semibold text-primary">
-                {initials(user?.full_name || user?.email)}
-              </div>
-              <div className="hidden text-right sm:block">
-                <p className="max-w-[180px] truncate text-sm font-medium">
-                  {user?.full_name || user?.email}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {labelFor(ROLE_LABELS, user?.role)}
-                </p>
-              </div>
-              <Button variant="ghost" size="sm" onClick={logout} aria-label="Sign out">
-                <LogOut className="h-4 w-4" aria-hidden />
-              </Button>
-            </div>
-          </div>
-        </header>
+            <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
+              <ol className="flex min-w-0 items-center gap-1.5 text-sm">
+                {current ? (
+                  <>
+                    <li className="flex min-w-0 items-center gap-1.5">
+                      {current.icon && <current.icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />}
+                      {isDetail ? (
+                        <Link to={current.to} className="truncate text-muted-foreground hover:text-foreground">
+                          {current.label}
+                        </Link>
+                      ) : (
+                        <span className="truncate font-medium" aria-current="page">
+                          {current.label}
+                        </span>
+                      )}
+                    </li>
+                    {isDetail && (
+                      <li className="flex items-center gap-1.5 font-medium" aria-current="page">
+                        <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/60" aria-hidden />
+                        Details
+                      </li>
+                    )}
+                  </>
+                ) : (
+                  <li className="font-medium">{BRAND.name}</li>
+                )}
+              </ol>
+            </nav>
 
-        <main className="min-w-0 flex-1 overflow-x-clip px-3 py-5 sm:px-4 sm:py-6 lg:px-8">
-          <div className="mx-auto w-full max-w-7xl space-y-6">{children}</div>
-        </main>
+            <button
+              type="button"
+              onClick={openPalette}
+              className="flex h-8 items-center gap-2 rounded-md border border-input bg-card px-2.5 text-sm text-muted-foreground shadow-xs transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 sm:w-56"
+              aria-label="Search pages and actions"
+            >
+              <Search className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span className="hidden flex-1 text-left sm:inline">Search…</span>
+              <Kbd className="hidden sm:inline-flex">⌘K</Kbd>
+            </button>
+          </header>
+
+          <main id="main" className="min-w-0 flex-1 overflow-x-clip px-3 py-5 sm:px-5 sm:py-6 lg:px-8 lg:py-7">
+            <div className="mx-auto w-full max-w-6xl space-y-5">{children}</div>
+          </main>
+        </div>
       </div>
+
+      <CommandPalette open={paletteOpen} onClose={closePalette} sections={sections} />
     </div>
   );
 }
 
 function Sidebar({ sections, open, onClose }) {
+  const { user } = useAuth();
+
   return (
     <>
       {open && (
-        <div
-          className="fixed inset-0 z-40 bg-background/80 backdrop-blur-sm lg:hidden"
-          onClick={onClose}
-          aria-hidden
-        />
+        <div className="fixed inset-0 z-40 animate-fade-in bg-black/50 lg:hidden" onClick={onClose} aria-hidden />
       )}
       <aside
         className={cn(
           // Phone: an overlay drawer, slid in and out.
-          'fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col border-r border-border bg-card',
-          'transition-transform',
+          'fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col border-r border-border bg-surface transition-transform duration-200',
           open ? 'translate-x-0' : '-translate-x-full',
           // Desktop: pinned to the viewport while the page scrolls past it.
-          //
-          // `self-start` matters as much as `sticky` here: this is a flex row,
-          // and the default `align-items: stretch` would make the sidebar as
-          // tall as the whole page, leaving it nothing to stick within. Pairing
-          // `h-screen` with `self-start` keeps it exactly one viewport tall, so
-          // `top-0` has somewhere to hold it.
-          'lg:sticky lg:top-0 lg:h-screen lg:self-start lg:translate-x-0',
+          // `self-start` keeps it one viewport tall inside the flex row, so
+          // `sticky top-0` has somewhere to hold it.
+          'lg:sticky lg:top-0 lg:h-screen lg:w-60 lg:self-start lg:translate-x-0 lg:border-r-0',
         )}
+        aria-label="Primary"
       >
-        <div className="flex h-16 items-center justify-between border-b border-border px-5">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary">
-              <PhoneOutgoing className="h-4 w-4 text-primary-foreground" aria-hidden />
+        <div className="flex h-14 items-center justify-between gap-2 px-3">
+          <Link
+            to="/"
+            className="flex min-w-0 items-center gap-2.5 rounded-md px-1.5 py-1 transition-colors hover:bg-accent"
+          >
+            <Logo />
+            <div className="min-w-0 leading-tight">
+              <p className="truncate text-sm font-semibold tracking-tight">{BRAND.name}</p>
+              {user?.organisation_name && (
+                <p className="truncate text-2xs text-muted-foreground">{user.organisation_name}</p>
+              )}
             </div>
-            <span className="text-sm font-semibold tracking-tight">Outcalling</span>
-          </div>
-          <Button variant="ghost" size="sm" className="lg:hidden" onClick={onClose} aria-label="Close navigation">
-            <X className="h-4 w-4" aria-hidden />
+          </Link>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-8 w-8 px-0 lg:hidden"
+            onClick={onClose}
+            aria-label="Close navigation"
+          >
+            <X aria-hidden />
           </Button>
         </div>
 
-        <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-5">
+        <nav className="flex-1 space-y-5 overflow-y-auto px-3 pb-4 pt-2" aria-label="Main">
           {sections.map((section) => (
             <div key={section.label}>
-              <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                {section.label}
-              </p>
-              <ul className="space-y-0.5">
+              <p className="px-2 pb-1 text-2xs font-medium text-muted-foreground/80">{section.label}</p>
+              <ul className="space-y-px">
                 {section.items.map((item) => (
                   <li key={item.to}>
                     <NavLink
@@ -198,15 +172,22 @@ function Sidebar({ sections, open, onClose }) {
                       end={item.end}
                       className={({ isActive }) =>
                         cn(
-                          'flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition-colors',
+                          'group flex h-8 items-center gap-2.5 rounded-md px-2 text-sm transition-colors',
                           isActive
-                            ? 'bg-primary/10 font-medium text-primary'
+                            ? 'bg-card font-medium text-foreground shadow-xs ring-1 ring-border'
                             : 'text-muted-foreground hover:bg-accent hover:text-foreground',
                         )
                       }
                     >
-                      <item.icon className="h-4 w-4 shrink-0" aria-hidden />
-                      {item.label}
+                      {({ isActive }) => (
+                        <>
+                          <item.icon
+                            className={cn('h-4 w-4 shrink-0', isActive ? 'text-brand' : 'text-muted-foreground group-hover:text-foreground')}
+                            aria-hidden
+                          />
+                          <span className="truncate">{item.label}</span>
+                        </>
+                      )}
                     </NavLink>
                   </li>
                 ))}
@@ -214,7 +195,62 @@ function Sidebar({ sections, open, onClose }) {
             </div>
           ))}
         </nav>
+
+        <div className="border-t border-border p-2">
+          <UserMenu />
+        </div>
       </aside>
     </>
+  );
+}
+
+function UserMenu() {
+  const { user, logout } = useAuth();
+  const { preference, setPreference } = useTheme();
+  const name = user?.full_name || user?.email;
+
+  return (
+    <Menu
+      side="top"
+      className="w-[calc(15rem-1rem)]"
+      trigger={(props) => (
+        <button
+          type="button"
+          {...props}
+          aria-label="Account menu"
+          className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+        >
+          <Avatar label={initials(name)} />
+          <div className="min-w-0 flex-1 leading-tight">
+            <p className="truncate text-sm font-medium">{name}</p>
+            <p className="truncate text-2xs text-muted-foreground">{labelFor(ROLE_LABELS, user?.role)}</p>
+          </div>
+          <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden />
+        </button>
+      )}
+    >
+      <div className="px-2 py-1.5">
+        <p className="truncate text-sm font-medium">{name}</p>
+        {user?.full_name && <p className="truncate text-xs text-muted-foreground">{user.email}</p>}
+      </div>
+      <MenuSeparator />
+      <MenuLabel>Theme</MenuLabel>
+      {THEME_OPTIONS.map((option) => (
+        <MenuItem
+          key={option.value}
+          icon={option.icon}
+          role="menuitemradio"
+          aria-checked={preference === option.value}
+          onClick={() => setPreference(option.value)}
+        >
+          <span className="flex-1">{option.label}</span>
+          {preference === option.value && <Check className="h-3.5 w-3.5 text-foreground" aria-hidden />}
+        </MenuItem>
+      ))}
+      <MenuSeparator />
+      <MenuItem icon={LogOut} onClick={logout}>
+        Sign out
+      </MenuItem>
+    </Menu>
   );
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Check, KeyRound, Plus, ShieldBan, Trash2, UserPlus } from 'lucide-react';
+import { Check, KeyRound, Plus, ShieldBan, Trash2, UserPlus } from 'lucide-react';
 import {
   apiKeys as apiKeysApi,
   auth as authApi,
@@ -18,6 +18,7 @@ import { WebhookDeliveries, WebhookEventPicker } from '../components/settings/We
 import {
   Badge,
   Button,
+  Callout,
   Card,
   CardHeader,
   DataTable,
@@ -27,7 +28,9 @@ import {
   Field,
   Input,
   PageHeader,
+  PageSections,
   Pagination,
+  SectionLabel,
   Select,
   Spinner,
   Textarea,
@@ -126,392 +129,405 @@ export default function SettingsPage() {
       <ErrorState error={save.error} />
 
       {!canEdit && (
-        <Card className="p-4 text-sm text-muted-foreground">
-          Only an administrator can change these settings.
-        </Card>
+        <Callout>Only an administrator can change these settings.</Callout>
       )}
 
       {!data.webhooks_reachable && (
-        <Card className="flex items-start gap-3 border-amber-500/30 bg-amber-500/5 p-4">
-          <AlertTriangle
-            className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
-            aria-hidden
-          />
-          <div className="text-sm">
-            <p className="font-medium">Provider callbacks cannot reach this server</p>
-            <p className="mt-1 text-muted-foreground">
-              Call outcomes, transcripts and recordings will not arrive on their own, and
-              inbound calls will not be answered. An administrator needs to set the
-              server&rsquo;s public HTTPS address. Until then, use &ldquo;Refresh from
-              provider&rdquo; on a call to pull its result.
-            </p>
-          </div>
-        </Card>
+        <Callout tone="warning" title="Provider callbacks cannot reach this server">
+          Call outcomes, transcripts and recordings will not arrive on their own, and inbound
+          calls will not be answered. An administrator needs to set the server&rsquo;s public
+          HTTPS address. Until then, use &ldquo;Refresh from provider&rdquo; on a call to pull
+          its result.
+        </Callout>
       )}
 
-      {isModuleEnabled('human_calling') && <MyDeviceCard />}
+      <PageSections
+        sections={SETTINGS_SECTIONS.filter((section) => !section.module || isModuleEnabled(section.module))}
+      >
+        {isModuleEnabled('human_calling') && (
+          <div id="my-device">
+            <MyDeviceCard />
+          </div>
+        )}
 
-      <Card>
-        <CardHeader
-          title="Voice agent"
-          description="Which provider runs your calls, and what the agent says."
-        />
-        <div className="space-y-4 p-6">
-          <Field label="Voice provider">
-            <Select
-              disabled={!canEdit}
-              value={form.voice_ai_provider}
-              onChange={(event) => setForm({ ...form, voice_ai_provider: event.target.value })}
-            >
-              <option value="">Choose a provider</option>
-              {data.available_voice_providers.map((provider) => (
-                <option key={provider} value={provider}>
-                  {provider}
-                </option>
-              ))}
-              {/* Listed even when unconfigured, so selecting it and pasting a
-                  key in the same save works. */}
-              {!data.available_voice_providers.includes('vapi') && (
-                <option value="vapi">vapi (needs an API key below)</option>
-              )}
-            </Select>
-          </Field>
-
-          <Field
-            label="Default call process"
-            hint="Used by single AI calls, inbound numbers and campaigns that do not choose their own. Create and edit processes under Call processes."
-          >
-            <ProcessSelect
-              value={form.default_process_id}
-              disabled={!canEdit}
-              emptyLabel="None"
-              ariaLabel="Default call process"
-              onChange={(default_process_id) => setForm({ ...form, default_process_id })}
-            />
-          </Field>
-
-          {/* Instructions entered before call processes existed. Kept working
-              for an organisation that has not moved to processes yet. */}
-          {!form.default_process_id && form.ai_agent_prompt && (
-            <Field
-              label="Agent instructions (before call processes)"
-              hint="Used only while no default call process is chosen. Move them into a call process to manage everything in one place."
-            >
-              <Textarea
+        <Card id="voice-agent">
+          <CardHeader
+            title="Voice agent"
+            description="Which provider runs your calls, and what the agent says."
+          />
+          <div className="space-y-4 p-4 sm:p-5">
+            <Field label="Voice provider">
+              <Select
                 disabled={!canEdit}
-                value={form.ai_agent_prompt}
-                onChange={(event) => setForm({ ...form, ai_agent_prompt: event.target.value })}
+                value={form.voice_ai_provider}
+                onChange={(event) => setForm({ ...form, voice_ai_provider: event.target.value })}
+              >
+                <option value="">Choose a provider</option>
+                {data.available_voice_providers.map((provider) => (
+                  <option key={provider} value={provider}>
+                    {provider}
+                  </option>
+                ))}
+                {/* Listed even when unconfigured, so selecting it and pasting a
+                    key in the same save works. */}
+                {!data.available_voice_providers.includes('vapi') && (
+                  <option value="vapi">vapi (needs an API key below)</option>
+                )}
+              </Select>
+            </Field>
+
+            <Field
+              label="Default call process"
+              hint="Used by single AI calls, inbound numbers and campaigns that do not choose their own. Create and edit processes under Call processes."
+            >
+              <ProcessSelect
+                value={form.default_process_id}
+                disabled={!canEdit}
+                emptyLabel="None"
+                ariaLabel="Default call process"
+                onChange={(default_process_id) => setForm({ ...form, default_process_id })}
               />
             </Field>
-          )}
 
-          <SecretField
-            label="Vapi API key"
-            masked={data.vapi_api_key_masked}
-            disabled={!canEdit}
-            value={secrets.vapi_api_key}
-            onChange={(value) => setSecrets({ ...secrets, vapi_api_key: value })}
-          />
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            {!form.default_process_id && form.vapi_assistant_id && (
-              <Field label="Vapi assistant ID (before call processes)" hint="Used only while no default call process is chosen.">
-                <Input
+            {/* Instructions entered before call processes existed. Kept working
+                for an organisation that has not moved to processes yet. */}
+            {!form.default_process_id && form.ai_agent_prompt && (
+              <Field
+                label="Agent instructions (before call processes)"
+                hint="Used only while no default call process is chosen. Move them into a call process to manage everything in one place."
+              >
+                <Textarea
                   disabled={!canEdit}
-                  value={form.vapi_assistant_id}
-                  onChange={(event) => setForm({ ...form, vapi_assistant_id: event.target.value })}
+                  value={form.ai_agent_prompt}
+                  onChange={(event) => setForm({ ...form, ai_agent_prompt: event.target.value })}
                 />
               </Field>
             )}
-            <Field label="Vapi phone number ID">
+
+            <SecretField
+              label="Vapi API key"
+              masked={data.vapi_api_key_masked}
+              disabled={!canEdit}
+              value={secrets.vapi_api_key}
+              onChange={(value) => setSecrets({ ...secrets, vapi_api_key: value })}
+            />
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              {!form.default_process_id && form.vapi_assistant_id && (
+                <Field label="Vapi assistant ID (before call processes)" hint="Used only while no default call process is chosen.">
+                  <Input
+                    disabled={!canEdit}
+                    value={form.vapi_assistant_id}
+                    onChange={(event) => setForm({ ...form, vapi_assistant_id: event.target.value })}
+                  />
+                </Field>
+              )}
+              <Field label="Vapi phone number ID">
+                <Input
+                  disabled={!canEdit}
+                  value={form.vapi_phone_number_id}
+                  onChange={(event) =>
+                    setForm({ ...form, vapi_phone_number_id: event.target.value })
+                  }
+                />
+              </Field>
+            </div>
+
+            {canEdit && (
+              <TestConnectionButton
+                label="Test Vapi"
+                action={() => settingsApi.testVapi(secrets.vapi_api_key)}
+              />
+            )}
+          </div>
+        </Card>
+
+        <Card id="carrier">
+          <CardHeader
+            title="Carrier"
+            description="Where your Australian phone numbers come from."
+          />
+          <div className="space-y-4 p-4 sm:p-5">
+            <SecretField
+              label="Crazytel API key"
+              masked={data.crazytel_api_key_masked}
+              disabled={!canEdit}
+              value={secrets.crazytel_api_key}
+              onChange={(value) => setSecrets({ ...secrets, crazytel_api_key: value })}
+            />
+            <p className="text-xs text-muted-foreground">
+              Your own Crazytel account, so number and call charges stay with you.
+              Australian landline and mobile numbers, dialled through a SIP trunk
+              this platform sets up for you the first time you buy one.
+            </p>
+
+            {data.crazytel_api_key_masked ? (
+              <CarrierRegistration provider="crazytel" disabled={!canEdit} />
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Add a Crazytel API key above to register a service address and buy
+                Australian numbers.
+              </p>
+            )}
+          </div>
+        </Card>
+
+        <Card id="voice">
+          <CardHeader
+            title="Voice"
+            description="How your agents sound, unless a campaign chooses otherwise."
+          />
+          <div className="space-y-4 p-4 sm:p-5">
+            <SecretField
+              label="ElevenLabs API key"
+              masked={data.elevenlabs_api_key_masked}
+              disabled={!canEdit}
+              value={secrets.elevenlabs_api_key}
+              onChange={(value) => setSecrets({ ...secrets, elevenlabs_api_key: value })}
+            />
+            <p className="text-xs text-muted-foreground">
+              Optional. Stock voices are available without one. Add your own key to
+              use voices you cloned or designed &mdash; and connect the same key to
+              Vapi, which is what actually speaks them.
+            </p>
+
+            {data.voice_catalogue_available ? (
+              <Field
+                label="Default voice"
+                hint="Used by every campaign that does not pick its own."
+              >
+                <VoicePicker
+                  provider={form.voice_ai_provider || data.available_voice_providers[0] || ''}
+                  value={form.voice_settings}
+                  disabled={!canEdit}
+                  onChange={(voice) => setForm({ ...form, voice_settings: voice })}
+                />
+              </Field>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                No voice catalogue is available yet. Add an ElevenLabs key above, or
+                ask an administrator to configure a platform key, to choose a voice.
+              </p>
+            )}
+          </div>
+        </Card>
+
+        <Card id="handoff">
+          <CardHeader
+            title="Hand off to a person"
+            description="Where your agents may transfer a call, unless a campaign chooses otherwise."
+          />
+          <div className="space-y-4 p-4 sm:p-5">
+            <HandoffEditor
+              provider={strictest?.provider || form.voice_ai_provider}
+              supportsWarm={strictest ? strictest.supports_warm_handoff : true}
+              value={form.handoff_settings}
+              disabled={!canEdit}
+              onChange={(handoff) => setForm({ ...form, handoff_settings: handoff })}
+            />
+            {form.handoff_settings && !handoffComplete(form.handoff_settings) && (
+              <p className="text-xs text-muted-foreground">
+                Each destination needs a name, an address and a description of when to use it.
+              </p>
+            )}
+          </div>
+        </Card>
+
+        <Card id="reputation">
+          <CardHeader
+            title="Caller-ID reputation"
+            description="How aggressively numbers are retired when their measured performance drops."
+          />
+          <div className="space-y-4 p-4 sm:p-5">
+            <Toggle
+              disabled={!canEdit}
+              checked={form.auto_rotation_enabled}
+              onChange={(value) => setForm({ ...form, auto_rotation_enabled: value })}
+              label="Replace numbers automatically"
+              description="Only acts on numbers with enough recorded calls to be scored. A number with no evidence against it is never replaced."
+            />
+            <Field
+              label="Replace below a health score of"
+              hint="0–100. A number is also replaced if a carrier blocks it or complaints accumulate, whatever its score."
+            >
               <Input
-                disabled={!canEdit}
-                value={form.vapi_phone_number_id}
+                type="number"
+                min={0}
+                max={100}
+                disabled={!canEdit || !form.auto_rotation_enabled}
+                value={form.min_health_threshold}
                 onChange={(event) =>
-                  setForm({ ...form, vapi_phone_number_id: event.target.value })
+                  setForm({ ...form, min_health_threshold: Number(event.target.value) })
                 }
               />
             </Field>
           </div>
+        </Card>
 
-          {canEdit && (
-            <TestConnectionButton
-              label="Test Vapi"
-              action={() => settingsApi.testVapi(secrets.vapi_api_key)}
-            />
-          )}
-        </div>
-      </Card>
-
-      <Card>
-        <CardHeader
-          title="Carrier"
-          description="Where your Australian phone numbers come from."
-        />
-        <div className="space-y-4 p-6">
-          <SecretField
-            label="Crazytel API key"
-            masked={data.crazytel_api_key_masked}
-            disabled={!canEdit}
-            value={secrets.crazytel_api_key}
-            onChange={(value) => setSecrets({ ...secrets, crazytel_api_key: value })}
+        {isModuleEnabled('inbox') && <Card id="inbox">
+          <CardHeader
+            title="Shared inbox"
+            description="Connect your Chatwoot account to handle messages alongside calls."
           />
-          <p className="text-xs text-muted-foreground">
-            Your own Crazytel account, so number and call charges stay with you.
-            Australian landline and mobile numbers, dialled through a SIP trunk
-            this platform sets up for you the first time you buy one.
-          </p>
-
-          {data.crazytel_api_key_masked ? (
-            <CarrierRegistration provider="crazytel" disabled={!canEdit} />
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              Add a Crazytel API key above to register a service address and buy
-              Australian numbers.
-            </p>
-          )}
-        </div>
-      </Card>
-
-      <Card>
-        <CardHeader
-          title="Voice"
-          description="How your agents sound, unless a campaign chooses otherwise."
-        />
-        <div className="space-y-4 p-6">
-          <SecretField
-            label="ElevenLabs API key"
-            masked={data.elevenlabs_api_key_masked}
-            disabled={!canEdit}
-            value={secrets.elevenlabs_api_key}
-            onChange={(value) => setSecrets({ ...secrets, elevenlabs_api_key: value })}
-          />
-          <p className="text-xs text-muted-foreground">
-            Optional. Stock voices are available without one. Add your own key to
-            use voices you cloned or designed &mdash; and connect the same key to
-            Vapi, which is what actually speaks them.
-          </p>
-
-          {data.voice_catalogue_available ? (
-            <Field
-              label="Default voice"
-              hint="Used by every campaign that does not pick its own."
-            >
-              <VoicePicker
-                provider={form.voice_ai_provider || data.available_voice_providers[0] || ''}
-                value={form.voice_settings}
+          <div className="space-y-4 p-4 sm:p-5">
+            <Field label="Chatwoot URL" hint="Must be https. Your own instance, or https://app.chatwoot.com">
+              <Input
                 disabled={!canEdit}
-                onChange={(voice) => setForm({ ...form, voice_settings: voice })}
+                value={form.chatwoot_url}
+                placeholder="https://app.chatwoot.com"
+                onChange={(event) => setForm({ ...form, chatwoot_url: event.target.value })}
               />
             </Field>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              No voice catalogue is available yet. Add an ElevenLabs key above, or
-              ask an administrator to configure a platform key, to choose a voice.
-            </p>
-          )}
-        </div>
-      </Card>
+            <Field label="Account ID">
+              <Input
+                disabled={!canEdit}
+                value={form.chatwoot_account_id}
+                onChange={(event) => setForm({ ...form, chatwoot_account_id: event.target.value })}
+              />
+            </Field>
+            <SecretField
+              label="Access token"
+              masked={data.chatwoot_access_token_masked}
+              disabled={!canEdit}
+              value={secrets.chatwoot_access_token}
+              onChange={(value) => setSecrets({ ...secrets, chatwoot_access_token: value })}
+            />
+            {canEdit && (
+              <TestConnectionButton label="Test Chatwoot" action={settingsApi.testChatwoot} />
+            )}
 
-      <Card>
-        <CardHeader
-          title="Hand off to a person"
-          description="Where your agents may transfer a call, unless a campaign chooses otherwise."
-        />
-        <div className="space-y-4 p-6">
-          <HandoffEditor
-            provider={strictest?.provider || form.voice_ai_provider}
-            supportsWarm={strictest ? strictest.supports_warm_handoff : true}
-            value={form.handoff_settings}
-            disabled={!canEdit}
-            onChange={(handoff) => setForm({ ...form, handoff_settings: handoff })}
-          />
-          {form.handoff_settings && !handoffComplete(form.handoff_settings) && (
-            <p className="text-xs text-muted-foreground">
-              Each destination needs a name, an address and a description of when to use it.
-            </p>
-          )}
-        </div>
-      </Card>
-
-      <Card>
-        <CardHeader
-          title="Caller-ID reputation"
-          description="How aggressively numbers are retired when their measured performance drops."
-        />
-        <div className="space-y-4 p-6">
-          <Toggle
-            disabled={!canEdit}
-            checked={form.auto_rotation_enabled}
-            onChange={(value) => setForm({ ...form, auto_rotation_enabled: value })}
-            label="Replace numbers automatically"
-            description="Only acts on numbers with enough recorded calls to be scored. A number with no evidence against it is never replaced."
-          />
-          <Field
-            label="Replace below a health score of"
-            hint="0–100. A number is also replaced if a carrier blocks it or complaints accumulate, whatever its score."
-          >
-            <Input
-              type="number"
-              min={0}
-              max={100}
-              disabled={!canEdit || !form.auto_rotation_enabled}
-              value={form.min_health_threshold}
-              onChange={(event) =>
-                setForm({ ...form, min_health_threshold: Number(event.target.value) })
+            <div className="border-t border-border pt-4">
+              <p className="text-sm font-medium">New contacts from Chatwoot</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Chatwoot tells this platform when a contact is created or changed, so someone
+                who messages you on WhatsApp or Messenger appears here as a contact. In Chatwoot
+                go to Settings &rsaquo; Integrations &rsaquo; Webhooks, add the address below,
+                tick <span className="font-medium">contact_created</span> and{' '}
+                <span className="font-medium">contact_updated</span>, and paste the secret
+                Chatwoot shows into the field underneath.
+              </p>
+            </div>
+            <Field
+              label="Webhook address"
+              hint={
+                data.chatwoot_webhook_url
+                  ? 'Register this address in Chatwoot.'
+                  : 'Available once an administrator sets the server\u2019s public HTTPS address.'
               }
-            />
-          </Field>
-        </div>
-      </Card>
-
-      {isModuleEnabled('inbox') && <Card>
-        <CardHeader
-          title="Shared inbox"
-          description="Connect your Chatwoot account to handle messages alongside calls."
-        />
-        <div className="space-y-4 p-6">
-          <Field label="Chatwoot URL" hint="Must be https. Your own instance, or https://app.chatwoot.com">
-            <Input
+            >
+              <Input value={data.chatwoot_webhook_url || ''} readOnly className="font-mono" />
+            </Field>
+            <SecretField
+              label="Webhook secret"
+              masked={data.chatwoot_webhook_secret_set ? '••••••••' : ''}
               disabled={!canEdit}
-              value={form.chatwoot_url}
-              placeholder="https://app.chatwoot.com"
-              onChange={(event) => setForm({ ...form, chatwoot_url: event.target.value })}
+              value={secrets.chatwoot_webhook_secret}
+              onChange={(value) => setSecrets({ ...secrets, chatwoot_webhook_secret: value })}
             />
-          </Field>
-          <Field label="Account ID">
-            <Input
-              disabled={!canEdit}
-              value={form.chatwoot_account_id}
-              onChange={(event) => setForm({ ...form, chatwoot_account_id: event.target.value })}
-            />
-          </Field>
-          <SecretField
-            label="Access token"
-            masked={data.chatwoot_access_token_masked}
-            disabled={!canEdit}
-            value={secrets.chatwoot_access_token}
-            onChange={(value) => setSecrets({ ...secrets, chatwoot_access_token: value })}
-          />
-          {canEdit && (
-            <TestConnectionButton label="Test Chatwoot" action={settingsApi.testChatwoot} />
-          )}
-
-          <div className="border-t border-border pt-4">
-            <p className="text-sm font-medium">New contacts from Chatwoot</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Chatwoot tells this platform when a contact is created or changed, so someone
-              who messages you on WhatsApp or Messenger appears here as a contact. In Chatwoot
-              go to Settings &rsaquo; Integrations &rsaquo; Webhooks, add the address below,
-              tick <span className="font-medium">contact_created</span> and{' '}
-              <span className="font-medium">contact_updated</span>, and paste the secret
-              Chatwoot shows into the field underneath.
-            </p>
           </div>
-          <Field
-            label="Webhook address"
-            hint={
-              data.chatwoot_webhook_url
-                ? 'Register this address in Chatwoot.'
-                : 'Available once an administrator sets the server\u2019s public HTTPS address.'
-            }
-          >
-            <Input value={data.chatwoot_webhook_url || ''} readOnly className="font-mono" />
-          </Field>
-          <SecretField
-            label="Webhook secret"
-            masked={data.chatwoot_webhook_secret_set ? '••••••••' : ''}
-            disabled={!canEdit}
-            value={secrets.chatwoot_webhook_secret}
-            onChange={(value) => setSecrets({ ...secrets, chatwoot_webhook_secret: value })}
-          />
-        </div>
-      </Card>}
+        </Card>}
 
-      <Card>
-        <CardHeader
-          title="Contact source"
-          description="An endpoint the platform may pull contacts from."
-        />
-        <div className="space-y-4 p-6">
-          <Field
-            label="Endpoint"
-            hint="The host must be on the server's outbound allowlist. If it is not, saving will say so."
-          >
-            <Input
+        <Card id="contact-source">
+          <CardHeader
+            title="Contact source"
+            description="An endpoint the platform may pull contacts from."
+          />
+          <div className="space-y-4 p-4 sm:p-5">
+            <Field
+              label="Endpoint"
+              hint="The host must be on the server's outbound allowlist. If it is not, saving will say so."
+            >
+              <Input
+                disabled={!canEdit}
+                value={form.crm_endpoint}
+                placeholder="https://crm.example.com/api"
+                onChange={(event) => setForm({ ...form, crm_endpoint: event.target.value })}
+              />
+            </Field>
+            <SecretField
+              label="API key"
+              masked={data.crm_api_key_masked}
               disabled={!canEdit}
-              value={form.crm_endpoint}
-              placeholder="https://crm.example.com/api"
-              onChange={(event) => setForm({ ...form, crm_endpoint: event.target.value })}
+              value={secrets.crm_api_key}
+              onChange={(value) => setSecrets({ ...secrets, crm_api_key: value })}
             />
-          </Field>
-          <SecretField
-            label="API key"
-            masked={data.crm_api_key_masked}
-            disabled={!canEdit}
-            value={secrets.crm_api_key}
-            onChange={(value) => setSecrets({ ...secrets, crm_api_key: value })}
-          />
-        </div>
-      </Card>
+          </div>
+        </Card>
 
-      <Card>
-        <CardHeader
-          title="Webhooks"
-          description="We tell your systems what happened, as it happens. Every delivery is signed and retried."
-        />
-        <div className="space-y-4 p-6">
-          <Field label="Endpoint" hint="An HTTPS URL on a host your administrator has allowed.">
-            <Input
+        <Card id="webhooks">
+          <CardHeader
+            title="Webhooks"
+            description="We tell your systems what happened, as it happens. Every delivery is signed and retried."
+          />
+          <div className="space-y-4 p-4 sm:p-5">
+            <Field label="Endpoint" hint="An HTTPS URL on a host your administrator has allowed.">
+              <Input
+                disabled={!canEdit}
+                value={form.webhook_url}
+                placeholder="https://crm.example.com/hooks/outcalling"
+                onChange={(event) => setForm({ ...form, webhook_url: event.target.value })}
+              />
+            </Field>
+            <SecretField
+              label="Signing secret"
+              masked={data.webhook_secret_set ? '••••••••' : ''}
               disabled={!canEdit}
-              value={form.webhook_url}
-              placeholder="https://crm.example.com/hooks/outcalling"
-              onChange={(event) => setForm({ ...form, webhook_url: event.target.value })}
+              value={secrets.webhook_secret}
+              onChange={(value) => setSecrets({ ...secrets, webhook_secret: value })}
             />
-          </Field>
-          <SecretField
-            label="Signing secret"
-            masked={data.webhook_secret_set ? '••••••••' : ''}
-            disabled={!canEdit}
-            value={secrets.webhook_secret}
-            onChange={(value) => setSecrets({ ...secrets, webhook_secret: value })}
-          />
-          <p className="text-xs text-muted-foreground">
-            Each request carries <span className="font-mono">X-Webhook-Signature: t=&lt;timestamp&gt;,v1=&lt;hmac&gt;</span>{' '}
-            — an HMAC-SHA256 of <span className="font-mono">timestamp.body</span> with this secret. Give the same
-            value to the receiving system so it can verify.
-          </p>
+            <p className="text-xs text-muted-foreground">
+              Each request carries <span className="font-mono">X-Webhook-Signature: t=&lt;timestamp&gt;,v1=&lt;hmac&gt;</span>{' '}
+              — an HMAC-SHA256 of <span className="font-mono">timestamp.body</span> with this secret. Give the same
+              value to the receiving system so it can verify.
+            </p>
 
-          <WebhookEventPicker
-            value={form.webhook_events}
-            disabled={!canEdit}
-            onChange={(events) => setForm({ ...form, webhook_events: events })}
-          />
-
-          <Field
-            label="Low-balance alert"
-            hint="Sends wallet.low once when the balance falls to this amount. 0 turns it off."
-          >
-            <Input
-              type="number"
-              min={0}
-              step="1"
+            <WebhookEventPicker
+              value={form.webhook_events}
               disabled={!canEdit}
-              value={form.low_balance_threshold}
-              onChange={(event) => setForm({ ...form, low_balance_threshold: event.target.value })}
-              className="w-40"
+              onChange={(events) => setForm({ ...form, webhook_events: events })}
             />
-          </Field>
 
-          <h3 className="pt-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Recent deliveries
-          </h3>
-          <WebhookDeliveries canEdit={canEdit} />
-        </div>
-      </Card>
+            <Field
+              label="Low-balance alert"
+              hint="Sends wallet.low once when the balance falls to this amount. 0 turns it off."
+            >
+              <Input
+                type="number"
+                min={0}
+                step="1"
+                disabled={!canEdit}
+                value={form.low_balance_threshold}
+                onChange={(event) => setForm({ ...form, low_balance_threshold: event.target.value })}
+                className="w-40"
+              />
+            </Field>
+
+            <SectionLabel className="pt-2">
+              Recent deliveries
+            </SectionLabel>
+            <WebhookDeliveries canEdit={canEdit} />
+          </div>
+        </Card>
+      </PageSections>
     </>
   );
 }
+
+/**
+ * The organisation settings page, in order. `module` hides a section whose
+ * product module is not delivered; ids are the in-page anchors.
+ */
+const SETTINGS_SECTIONS = [
+  { id: 'my-device', label: 'My device', module: 'human_calling' },
+  { id: 'voice-agent', label: 'Voice agent' },
+  { id: 'carrier', label: 'Carrier' },
+  { id: 'voice', label: 'Voice' },
+  { id: 'handoff', label: 'Hand-off' },
+  { id: 'reputation', label: 'Caller-ID reputation' },
+  { id: 'inbox', label: 'Shared inbox', module: 'inbox' },
+  { id: 'contact-source', label: 'Contact source' },
+  { id: 'webhooks', label: 'Webhooks' },
+];
 
 /**
  * A credential input.
@@ -590,7 +606,7 @@ function TestConnectionButton({ label, action }) {
         {label}
       </Button>
       {test.data?.message && (
-        <p className="text-xs text-emerald-600 dark:text-emerald-400">{test.data.message}</p>
+        <p className="text-xs text-success">{test.data.message}</p>
       )}
       <ErrorState error={test.error} />
     </div>
@@ -900,7 +916,7 @@ function CreateKeyDialog({ open, onClose, onCreated }) {
       {create.data ? (
         <div className="space-y-3">
           <p className="text-sm font-medium">Copy this key now.</p>
-          <code className="block break-all rounded-xl bg-muted p-3 font-mono text-xs">
+          <code className="block break-all rounded-lg bg-muted p-3 font-mono text-xs">
             {create.data.key}
           </code>
           <p className="text-xs text-muted-foreground">{create.data.warning}</p>
@@ -959,7 +975,7 @@ export function SuppressionsPage() {
       <Card>
         <CardHeader title="Add a number" />
         <form
-          className="flex flex-wrap items-end gap-3 p-6"
+          className="flex flex-wrap items-end gap-3 p-4 sm:p-5"
           onSubmit={(event) => {
             event.preventDefault();
             add.mutate().catch(() => {});
@@ -977,7 +993,7 @@ export function SuppressionsPage() {
           </Button>
         </form>
         {add.error && (
-          <div className="px-6 pb-4">
+          <div className="px-4 pb-4 sm:px-5">
             <ErrorState error={add.error} />
           </div>
         )}
@@ -1114,7 +1130,7 @@ function MyDeviceCard() {
           </Button>
         }
       />
-      <div className="grid gap-4 p-6 sm:grid-cols-3">
+      <div className="grid gap-4 p-4 sm:grid-cols-3 sm:p-5">
         <Field label="Ring me on by default">
           <Select
             value={form.device}
@@ -1167,7 +1183,7 @@ function MyDeviceCard() {
                 Rings the saved device with a spoken confirmation. Save first if you changed it.
               </span>
               {test.data?.message && (
-                <span className="text-xs text-emerald-600 dark:text-emerald-400">{test.data.message}</span>
+                <span className="text-xs text-success">{test.data.message}</span>
               )}
             </div>
           )}

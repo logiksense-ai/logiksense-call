@@ -9,7 +9,6 @@ import {
   Badge,
   Button,
   Card,
-  CardHeader,
   DataTable,
   Dialog,
   EmptyState,
@@ -313,7 +312,7 @@ function ProcessDialog({ initial, canEdit, onClose, onSaved }) {
         <ErrorState error={save.error || remove.error || sync.error} />
 
         {!isNew && vapiConnected && status && (
-          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border p-3 text-sm">
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border p-3 text-sm">
             <Badge tone={VAPI_SYNC_TONES[status] || 'neutral'}>{labelFor(VAPI_SYNC_LABELS, status)}</Badge>
             <span className="min-w-0 flex-1 text-muted-foreground">
               {status === 'synced' && 'Vapi is running exactly what you see here.'}
@@ -448,7 +447,7 @@ function CaptureFieldsEditor({ value, onChange, disabled }) {
     >
       <div className="space-y-3">
         {value.map((field, index) => (
-          <div key={index} className="grid gap-2 rounded-xl border border-border p-3 sm:grid-cols-[minmax(0,1fr)_9rem_auto]">
+          <div key={index} className="grid gap-2 rounded-lg border border-border p-3 sm:grid-cols-[minmax(0,1fr)_9rem_auto]">
             <Input
               aria-label={`Answer ${index + 1} label`}
               value={field.label}

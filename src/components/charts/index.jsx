@@ -12,7 +12,13 @@ import {
   YAxis,
 } from 'recharts';
 import { Card, CardHeader, EmptyState, ErrorState, Spinner } from '../ui';
-import { OUTCOME_LABELS, formatNumber } from '../../lib/format';
+import {
+  LEAD_STATUS_LABELS,
+  LEAD_STATUS_TONES,
+  OUTCOME_LABELS,
+  OUTCOME_TONES,
+  formatNumber,
+} from '../../lib/format';
 import { isModuleEnabled } from '../../lib/productSurface';
 
 /**
@@ -28,19 +34,24 @@ import { isModuleEnabled } from '../../lib/productSurface';
  * actually reaches.
  */
 
-/** Semantic, not decorative: connected outcomes green, failures red. */
-const OUTCOME_COLOURS = {
-  answered_human: 'hsl(152 60% 42%)',
-  connected: 'hsl(152 45% 52%)',
-  voicemail: 'hsl(199 65% 50%)',
-  no_answer: 'hsl(220 9% 60%)',
-  busy: 'hsl(220 9% 50%)',
-  rejected: 'hsl(38 85% 52%)',
-  invalid_number: 'hsl(38 70% 45%)',
-  carrier_blocked: 'hsl(0 72% 55%)',
-  provider_error: 'hsl(0 60% 45%)',
-  cancelled: 'hsl(220 9% 70%)',
-  unknown: 'hsl(220 9% 75%)',
+/**
+ * Chart colours come from the same tones the badges use (lib/format), resolved
+ * to the theme's tokens — so an outcome is the same colour as a bar, a badge
+ * and a dot, in either theme.
+ */
+const TONE_COLOURS = {
+  positive: 'hsl(var(--success))',
+  info: 'hsl(var(--info))',
+  caution: 'hsl(var(--warning))',
+  critical: 'hsl(var(--destructive))',
+  neutral: 'hsl(var(--chart-muted))',
+};
+
+const toneColour = (tone) => TONE_COLOURS[tone] || TONE_COLOURS.neutral;
+
+const SERIES = {
+  primary: 'hsl(var(--chart-1))',
+  muted: 'hsl(var(--chart-muted))',
 };
 
 const AXIS_STYLE = {
@@ -51,7 +62,7 @@ const AXIS_STYLE = {
 function ChartTooltip({ active, payload, label, formatter }) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="rounded-xl border border-border bg-popover px-3 py-2 text-xs shadow-lg">
+    <div className="rounded-lg border border-border bg-popover px-3 py-2 text-xs shadow-popover">
       {label && <p className="mb-1 font-medium">{label}</p>}
       {payload.map((entry) => (
         <p key={entry.dataKey || entry.name} className="flex items-center gap-2">
@@ -130,12 +141,12 @@ export function CallVolumeChart({ series, granularity = 'day', isLoading, error,
         <AreaChart data={data} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
           <defs>
             <linearGradient id="connectedFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="hsl(152 60% 42%)" stopOpacity={0.35} />
-              <stop offset="100%" stopColor="hsl(152 60% 42%)" stopOpacity={0.02} />
+              <stop offset="0%" stopColor={SERIES.primary} stopOpacity={0.28} />
+              <stop offset="100%" stopColor={SERIES.primary} stopOpacity={0} />
             </linearGradient>
             <linearGradient id="otherFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="hsl(var(--muted-foreground))" stopOpacity={0.22} />
-              <stop offset="100%" stopColor="hsl(var(--muted-foreground))" stopOpacity={0.02} />
+              <stop offset="0%" stopColor={SERIES.muted} stopOpacity={0.18} />
+              <stop offset="100%" stopColor={SERIES.muted} stopOpacity={0} />
             </linearGradient>
           </defs>
           <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
@@ -143,20 +154,20 @@ export function CallVolumeChart({ series, granularity = 'day', isLoading, error,
           <YAxis tick={AXIS_STYLE} tickLine={false} axisLine={false} allowDecimals={false} width={44} />
           <Tooltip content={<ChartTooltip />} cursor={{ stroke: 'hsl(var(--border))' }} />
           <Area
-            type="monotone"
+            type="monotoneX"
             dataKey="connected"
             name="Reached destination"
             stackId="calls"
-            stroke="hsl(152 60% 42%)"
+            stroke={SERIES.primary}
             fill="url(#connectedFill)"
             strokeWidth={2}
           />
           <Area
-            type="monotone"
+            type="monotoneX"
             dataKey="notConnected"
             name="Did not connect"
             stackId="calls"
-            stroke="hsl(var(--muted-foreground))"
+            stroke={SERIES.muted}
             fill="url(#otherFill)"
             strokeWidth={1.5}
           />
@@ -175,7 +186,7 @@ export function OutcomeBreakdown({ outcomes, isLoading, error, onRetry }) {
   const data = (outcomes || []).map((row) => ({
     ...row,
     label: row.label || OUTCOME_LABELS[row.outcome] || row.outcome,
-    fill: OUTCOME_COLOURS[row.outcome] || OUTCOME_COLOURS.unknown,
+    fill: toneColour(OUTCOME_TONES[row.outcome]),
   }));
 
   return (
@@ -211,7 +222,7 @@ export function OutcomeBreakdown({ outcomes, isLoading, error, onRetry }) {
             width={150}
           />
           <Tooltip content={<ChartTooltip />} cursor={{ fill: 'hsl(var(--accent))', opacity: 0.4 }} />
-          <Bar dataKey="calls" name="Calls" radius={[0, 6, 6, 0]}>
+          <Bar dataKey="calls" name="Calls" radius={[0, 4, 4, 0]} maxBarSize={22}>
             {data.map((entry) => (
               <Cell key={entry.outcome} fill={entry.fill} />
             ))}
@@ -228,38 +239,21 @@ export function OutcomeBreakdown({ outcomes, isLoading, error, onRetry }) {
  * A proportional bar per lead state. Unlike the funnel it replaces, the widths
  * are the values.
  */
-export function LeadProgressBar({ leadsByStatus, total }) {
+export function LeadProgressBar({ leadsByStatus, total, legend = true }) {
   if (!total) return null;
 
   const order = ['completed', 'exhausted', 'failed', 'suppressed', 'cancelled', 'dialing', 'queued', 'pending'];
-  const tones = {
-    completed: 'hsl(152 60% 42%)',
-    exhausted: 'hsl(38 85% 52%)',
-    failed: 'hsl(0 72% 55%)',
-    suppressed: 'hsl(38 70% 45%)',
-    cancelled: 'hsl(220 9% 70%)',
-    dialing: 'hsl(199 65% 50%)',
-    queued: 'hsl(199 45% 65%)',
-    pending: 'hsl(var(--muted))',
-  };
-  const labels = {
-    completed: 'Done',
-    exhausted: 'No answer after all attempts',
-    failed: 'Failed',
-    suppressed: 'On do-not-call list',
-    cancelled: 'Cancelled',
-    dialing: 'Calling now',
-    queued: 'Queued',
-    pending: 'Waiting',
-  };
-
   const segments = order
     .map((status) => ({ status, count: leadsByStatus?.[status] || 0 }))
     .filter((segment) => segment.count > 0);
 
   return (
     <div className="space-y-2">
-      <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-muted">
+      <div
+        className="flex h-1.5 w-full gap-px overflow-hidden rounded-full bg-muted"
+        role="img"
+        aria-label={segments.map((segment) => `${LEAD_STATUS_LABELS[segment.status]}: ${segment.count}`).join(', ')}
+      >
         {segments.map((segment) => (
           <div
             key={segment.status}
@@ -267,25 +261,27 @@ export function LeadProgressBar({ leadsByStatus, total }) {
             // the legend beneath it.
             style={{
               width: `${(segment.count / total) * 100}%`,
-              backgroundColor: tones[segment.status],
+              backgroundColor: toneColour(LEAD_STATUS_TONES[segment.status]),
             }}
-            title={`${labels[segment.status]}: ${segment.count}`}
+            title={`${LEAD_STATUS_LABELS[segment.status]}: ${segment.count}`}
           />
         ))}
       </div>
-      <div className="flex flex-wrap gap-x-4 gap-y-1">
-        {segments.map((segment) => (
-          <span key={segment.status} className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <span
-              className="h-2 w-2 rounded-full"
-              style={{ backgroundColor: tones[segment.status] }}
-              aria-hidden
-            />
-            {labels[segment.status]}
-            <span className="font-medium tabular-nums text-foreground">{segment.count}</span>
-          </span>
-        ))}
-      </div>
+      {legend && (
+        <div className="flex flex-wrap gap-x-4 gap-y-1">
+          {segments.map((segment) => (
+            <span key={segment.status} className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: toneColour(LEAD_STATUS_TONES[segment.status]) }}
+                aria-hidden
+              />
+              {LEAD_STATUS_LABELS[segment.status]}
+              <span className="font-medium tabular-nums text-foreground">{segment.count}</span>
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

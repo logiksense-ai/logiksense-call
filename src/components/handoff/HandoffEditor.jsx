@@ -1,7 +1,7 @@
 import React from 'react';
-import { Info, Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { PROVIDER_LABELS, labelFor } from '../../lib/format';
-import { Button, Field, Input, Textarea, Toggle } from '../ui';
+import { Button, Callout, Field, Input, Textarea, Toggle } from '../ui';
 
 /**
  * Where the agent may hand a live call to a person.
@@ -42,13 +42,10 @@ export default function HandoffEditor({
   return (
     <div className="space-y-4">
       {!supportsWarm && provider && (
-        <p className="flex items-start gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-          <span>
+        <Callout size="sm">
             {labelFor(PROVIDER_LABELS, provider)} connects the caller straight
             through. Briefing the person first is available on Vapi campaigns.
-          </span>
-        </p>
+          </Callout>
       )}
 
       {destinations.length === 0 && (
@@ -59,7 +56,7 @@ export default function HandoffEditor({
 
       <ul className="space-y-3">
         {destinations.map((item, index) => (
-          <li key={index} className="space-y-3 rounded-2xl border border-border p-4">
+          <li key={index} className="space-y-3 rounded-lg border border-border p-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Name" hint="What the agent calls it, e.g. Sales team">
                 <Input

@@ -76,7 +76,7 @@ export default function AutomationsPage() {
 
       <Card>
         <CardHeader title={rules.data ? `${rules.data.total} rules` : 'Rules'} />
-        <ErrorState error={remove.error || toggle.error} className="px-6 pt-4" />
+        <ErrorState error={remove.error || toggle.error} className="px-4 pt-4 sm:px-5" />
         {rules.error ? (
           <div className="p-4"><ErrorState error={rules.error} onRetry={rules.refetch} /></div>
         ) : rules.isInitialLoad ? (

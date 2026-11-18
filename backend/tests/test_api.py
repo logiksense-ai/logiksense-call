@@ -59,6 +59,14 @@ def test_two_registrations_get_separate_organisations(client, alpha, beta):
     assert alpha["user"]["tenant_id"] != beta["user"]["tenant_id"]
 
 
+def test_the_signed_in_person_sees_their_own_organisation_name(client, alpha, beta):
+    assert alpha["user"]["organisation_name"] == "Alpha Solar"
+
+    me = client.get("/api/v1/auth/me", headers=_auth(beta))
+    assert me.status_code == 200
+    assert me.json()["organisation_name"] == "Beta Energy"
+
+
 def test_weak_passwords_are_refused(client):
     response = client.post(
         "/api/v1/auth/register",

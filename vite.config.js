@@ -3,6 +3,19 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 /**
+ * Product identity defaults. Set once here so index.html (%VITE_APP_NAME%) and
+ * the application (import.meta.env, via src/lib/brand.js) always agree; a
+ * deployment overrides them with environment variables.
+ */
+const BRAND_DEFAULTS = {
+  VITE_APP_NAME: 'Outcalling',
+  VITE_APP_TAGLINE: 'AI voice agents that call, qualify and hand off.',
+};
+for (const [key, value] of Object.entries(BRAND_DEFAULTS)) {
+  process.env[key] ||= value;
+}
+
+/**
  * Build and dev-server configuration.
  *
  * The dev proxy forwards the whole API prefix. Previously it forwarded only

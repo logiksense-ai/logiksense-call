@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { Check, Info } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { carriers as carriersApi } from '../../api/endpoints';
 import { useMutation, useQuery } from '../../hooks/useApi';
-import { Button, ErrorState, Field, Input, Select, Spinner } from '../ui';
+import { Button, Callout, ErrorState, Field, Input, Select, Spinner } from '../ui';
 
 /**
  * Registering an organisation with an Australian carrier.
@@ -89,17 +89,14 @@ export default function CarrierRegistration({ provider, disabled = false }) {
     <div className="space-y-4">
       <ErrorState error={addAddress.error || addOwner.error || select.error} />
 
-      <p className="flex items-start gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-        <span>
+      <Callout size="sm">
           Australian numbers are registered to a service address and an account
           holder. The address is given to emergency services, so it must be the
           real place the service is used. It is stored by the carrier, not here.
-        </span>
-      </p>
+        </Callout>
 
       {complete && (
-        <p className="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400">
+        <p className="flex items-center gap-2 text-sm text-success">
           <Check className="h-4 w-4" aria-hidden />
           Registered — numbers can be bought.
         </p>
@@ -123,7 +120,7 @@ export default function CarrierRegistration({ provider, disabled = false }) {
       </Field>
 
       {addressForm ? (
-        <fieldset className="space-y-3 rounded-2xl border border-border p-4">
+        <fieldset className="space-y-3 rounded-lg border border-border p-4">
           <legend className="px-1 text-sm font-medium">New service address</legend>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Nickname" hint="How you will recognise it">
@@ -200,7 +197,7 @@ export default function CarrierRegistration({ provider, disabled = false }) {
       </Field>
 
       {personForm ? (
-        <fieldset className="space-y-3 rounded-2xl border border-border p-4">
+        <fieldset className="space-y-3 rounded-lg border border-border p-4">
           <legend className="px-1 text-sm font-medium">New account holder</legend>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Title" required hint="Mr, Ms, Dr…">

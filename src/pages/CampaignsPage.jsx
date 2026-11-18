@@ -11,6 +11,7 @@ import ProcessSelect from '../components/processes/ProcessSelect';
 import {
   Badge,
   Button,
+  Callout,
   Card,
   CardHeader,
   DataTable,
@@ -25,7 +26,6 @@ import {
   Select,
   Spinner,
   Stat,
-  Textarea,
 } from '../components/ui';
 import {
   CAMPAIGN_STATUS_LABELS,
@@ -55,6 +55,7 @@ const WEEKDAYS = [
 // ===================================================================== list
 export default function CampaignsPage() {
   const { hasRole } = useAuth();
+  const navigate = useNavigate();
   const page = usePagination(20);
   const [createOpen, setCreateOpen] = useState(false);
 
@@ -100,12 +101,12 @@ export default function CampaignsPage() {
         </Card>
       ) : (
         <>
-          <div className="grid gap-4">
-            {rows.map((campaign) => (
-              <CampaignCard key={campaign.id} campaign={campaign} />
-            ))}
-          </div>
-          <Card>
+          <Card className="overflow-hidden">
+            <DataTable
+              columns={CAMPAIGN_COLUMNS}
+              rows={rows}
+              onRowClick={(campaign) => navigate(`/campaigns/${campaign.id}`)}
+            />
             <Pagination
               total={query.data?.total || 0}
               limit={page.limit}
@@ -126,65 +127,75 @@ export default function CampaignsPage() {
   );
 }
 
-function CampaignCard({ campaign }) {
-  const progress = campaign.progress;
-
-  return (
-    <Card className="p-5">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              to={`/campaigns/${campaign.id}`}
-              className="text-base font-semibold tracking-tight hover:underline"
-            >
-              {campaign.name}
-            </Link>
-            <Badge tone={CAMPAIGN_STATUS_TONES[campaign.status]}>
-              {labelFor(CAMPAIGN_STATUS_LABELS, campaign.status)}
-            </Badge>
-            <Badge>{labelFor(PROVIDER_LABELS, campaign.provider)}</Badge>
-          </div>
-          {campaign.description && (
-            <p className="mt-1 text-sm text-muted-foreground">{campaign.description}</p>
-          )}
-        </div>
-        <Button as={Link} to={`/campaigns/${campaign.id}`} variant="outline" size="sm">
-          Open
-        </Button>
+/** One row per campaign; the whole row opens it. */
+const CAMPAIGN_COLUMNS = [
+  {
+    key: 'name',
+    header: 'Campaign',
+    render: (campaign) => (
+      <div className="min-w-0">
+        <Link
+          to={`/campaigns/${campaign.id}`}
+          onClick={(event) => event.stopPropagation()}
+          className="font-medium hover:underline"
+        >
+          {campaign.name}
+        </Link>
+        {campaign.description && (
+          <p className="max-w-xs truncate text-xs text-muted-foreground">{campaign.description}</p>
+        )}
       </div>
-
-      <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-4">
-        <Figure label="Contacts" value={formatNumber(progress?.total_leads)} />
-        <Figure label="Calls made" value={formatNumber(progress?.calls_made)} />
-        <Figure
-          label="Connect rate"
-          // Null until calls have been made — an em dash, not 0%.
-          value={formatPercent(progress?.connect_rate)}
-        />
-        <Figure label="Remaining" value={formatNumber(progress?.leads_remaining)} />
-      </div>
-
-      {progress?.total_leads > 0 && (
-        <div className="mt-5">
-          <LeadProgressBar
-            leadsByStatus={progress.leads_by_status}
-            total={progress.total_leads}
-          />
+    ),
+  },
+  {
+    key: 'status',
+    header: 'Status',
+    render: (campaign) => (
+      <Badge dot tone={CAMPAIGN_STATUS_TONES[campaign.status]}>
+        {labelFor(CAMPAIGN_STATUS_LABELS, campaign.status)}
+      </Badge>
+    ),
+  },
+  {
+    key: 'provider',
+    header: 'Engine',
+    render: (campaign) => (
+      <span className="text-muted-foreground">{labelFor(PROVIDER_LABELS, campaign.provider)}</span>
+    ),
+  },
+  {
+    key: 'progress',
+    header: 'Progress',
+    className: 'w-[22%]',
+    render: ({ progress }) =>
+      progress?.total_leads > 0 ? (
+        <div className="min-w-[8rem] space-y-1">
+          <LeadProgressBar leadsByStatus={progress.leads_by_status} total={progress.total_leads} legend={false} />
+          <p className="text-xs tabular-nums text-muted-foreground">
+            {formatNumber(progress.total_leads - (progress.leads_remaining ?? 0))} of{' '}
+            {formatNumber(progress.total_leads)} contacts done
+          </p>
         </div>
-      )}
-    </Card>
-  );
-}
-
-function Figure({ label, value }) {
-  return (
-    <div>
-      <p className="text-xs uppercase tracking-wide text-muted-foreground">{label}</p>
-      <p className="mt-0.5 text-lg font-semibold tabular-nums">{value}</p>
-    </div>
-  );
-}
+      ) : (
+        <span className="text-xs text-muted-foreground">No contacts yet</span>
+      ),
+  },
+  {
+    key: 'calls',
+    header: 'Calls',
+    align: 'right',
+    cellClassName: 'tabular-nums',
+    render: ({ progress }) => formatNumber(progress?.calls_made),
+  },
+  {
+    key: 'connect',
+    header: 'Connect rate',
+    align: 'right',
+    cellClassName: 'tabular-nums',
+    // Null until calls have been made — an em dash, not 0%.
+    render: ({ progress }) => formatPercent(progress?.connect_rate),
+  },
+];
 
 // =================================================================== detail
 export function CampaignDetailPage() {
@@ -274,7 +285,7 @@ export function CampaignDetailPage() {
         </span>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <Stat label="Contacts" value={formatNumber(progress?.total_leads)} />
         <Stat label="Calls made" value={formatNumber(progress?.calls_made)} />
         <Stat
@@ -587,26 +598,25 @@ function ClaimOwnershipNotice({ campaign, onClaimed }) {
   );
 
   return (
-    <Card className="flex flex-wrap items-center justify-between gap-4 border-amber-500/30 bg-amber-500/5 p-4">
-      <div className="min-w-0">
-        <p className="text-sm font-medium">This campaign has no owner</p>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          Calls are billed to the campaign&rsquo;s owner, so it cannot start until one is
-          set.
-        </p>
-        <ErrorState error={claim.error} className="mt-2" />
-      </div>
-      {hasRole('admin') && (
-        <Button
-          variant="outline"
-          size="sm"
-          isPending={claim.isPending}
-          onClick={() => claim.mutate().catch(() => {})}
-        >
-          Bill it to me
-        </Button>
-      )}
-    </Card>
+    <Callout
+      tone="warning"
+      title="This campaign has no owner"
+      action={
+        hasRole('admin') && (
+          <Button
+            variant="outline"
+            size="sm"
+            isPending={claim.isPending}
+            onClick={() => claim.mutate().catch(() => {})}
+          >
+            Bill it to me
+          </Button>
+        )
+      }
+    >
+      Calls are billed to the campaign&rsquo;s owner, so it cannot start until one is set.
+      <ErrorState error={claim.error} className="mt-2" />
+    </Callout>
   );
 }
 
@@ -660,7 +670,7 @@ function AddLeadsDialog({ open, onClose, campaignId, onAdded }) {
             </p>
           )}
           {result.skipped_unreachable > 0 && (
-            <p className="text-amber-700 dark:text-amber-400">
+            <p className="text-warning">
               {formatNumber(result.skipped_unreachable)} skipped — their phone numbers cannot
               be read, so they could never be called.
             </p>

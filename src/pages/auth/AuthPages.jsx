@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { PhoneOutgoing } from 'lucide-react';
+import { Bot, FileAudio, PhoneForwarded, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
 import { auth as authApi } from '../../api/endpoints';
 import { useMutation } from '../../hooks/useApi';
-import { Button, Card, ErrorState, Field, Input } from '../../components/ui';
+import { Button, ErrorState, Field, Input, Logo } from '../../components/ui';
+import { BRAND } from '../../lib/brand';
 
 /**
  * Sign-in, registration and password reset.
@@ -13,24 +14,61 @@ import { Button, Card, ErrorState, Field, Input } from '../../components/ui';
  * the rules cannot drift between the two sides.
  */
 
+/** The server's password policy, stated where a password is chosen. */
+const PASSWORD_HINT = 'At least 10 characters, combining three of: lowercase, uppercase, digits, symbols.';
+
+/** What the platform does, each line a capability that ships in it. */
+const HIGHLIGHTS = [
+  { icon: Bot, title: 'AI agents that follow your process', body: 'Write the script once; every call follows it and captures the answers you ask for.' },
+  { icon: PhoneForwarded, title: 'Warm hand-off to your team', body: 'The agent transfers to a person on your own phone system when the caller is ready.' },
+  { icon: FileAudio, title: 'Every call on the record', body: 'Recordings, transcripts and outcomes for every attempt, searchable by number.' },
+  { icon: ShieldCheck, title: 'Caller-ID you can trust', body: 'Number reputation is scored and rotated automatically, with a do-not-call list enforced.' },
+];
+
+const linkClass = 'font-medium text-foreground underline-offset-4 hover:underline';
+
 function AuthLayout({ title, description, children, footer }) {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4 py-12">
-      <div className="w-full max-w-md space-y-6">
-        <div className="flex flex-col items-center gap-3 text-center">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary">
-            <PhoneOutgoing className="h-5 w-5 text-primary-foreground" aria-hidden />
-          </div>
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
-            <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+    <div className="grid min-h-screen bg-background lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
+      <div className="flex flex-col px-4 py-6 sm:px-8">
+        <Link to="/login" className="flex w-fit items-center gap-2.5 rounded-md">
+          <Logo />
+          <span className="text-sm font-semibold tracking-tight">{BRAND.name}</span>
+        </Link>
+
+        <div className="flex flex-1 items-center justify-center py-10">
+          <div className="w-full max-w-sm">
+            <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+            <p className="mt-1.5 text-sm text-muted-foreground">{description}</p>
+            <div className="mt-7">{children}</div>
+            {footer && <p className="mt-6 text-sm text-muted-foreground">{footer}</p>}
           </div>
         </div>
-
-        <Card className="p-6">{children}</Card>
-
-        {footer && <p className="text-center text-sm text-muted-foreground">{footer}</p>}
       </div>
+
+      <aside className="relative hidden overflow-hidden border-l border-border bg-surface lg:flex lg:flex-col lg:justify-center lg:px-14 xl:px-20">
+        <div className="bg-grid pointer-events-none absolute inset-0 [mask-image:radial-gradient(ellipse_at_center,black_30%,transparent_75%)]" aria-hidden />
+        <div className="relative max-w-lg">
+          <p className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground shadow-xs">
+            <span className="h-1.5 w-1.5 rounded-full bg-brand" aria-hidden />
+            Voice AI platform
+          </p>
+          <h2 className="mt-5 text-3xl font-semibold leading-tight tracking-tight">{BRAND.tagline}</h2>
+          <ul className="mt-10 space-y-6">
+            {HIGHLIGHTS.map(({ icon: Icon, title: heading, body }) => (
+              <li key={heading} className="flex gap-4">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-card shadow-xs">
+                  <Icon className="h-4 w-4 text-brand" aria-hidden />
+                </span>
+                <div>
+                  <p className="text-sm font-medium">{heading}</p>
+                  <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground">{body}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </aside>
     </div>
   );
 }
@@ -54,7 +92,7 @@ export function LoginPage() {
       footer={
         <>
           New here?{' '}
-          <Link to="/register" className="font-medium text-primary hover:underline">
+          <Link to="/register" className={linkClass}>
             Create an organisation
           </Link>
         </>
@@ -70,7 +108,7 @@ export function LoginPage() {
         <ErrorState error={error} />
 
         <Field label="Email" required>
-          <Input
+          <Input className="h-10"
             type="email"
             autoComplete="email"
             required
@@ -80,7 +118,7 @@ export function LoginPage() {
         </Field>
 
         <Field label="Password" required>
-          <Input
+          <Input className="h-10"
             type="password"
             autoComplete="current-password"
             required
@@ -90,12 +128,12 @@ export function LoginPage() {
         </Field>
 
         <div className="flex justify-end">
-          <Link to="/forgot-password" className="text-xs text-muted-foreground hover:text-foreground">
+          <Link to="/forgot-password" className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
             Forgot your password?
           </Link>
         </div>
 
-        <Button type="submit" className="w-full" isPending={isPending}>
+        <Button type="submit" size="lg" className="w-full" isPending={isPending}>
           Sign in
         </Button>
       </form>
@@ -127,7 +165,7 @@ export function RegisterPage() {
       footer={
         <>
           Already have an account?{' '}
-          <Link to="/login" className="font-medium text-primary hover:underline">
+          <Link to="/login" className={linkClass}>
             Sign in
           </Link>
         </>
@@ -143,7 +181,7 @@ export function RegisterPage() {
         {!error?.isValidation && <ErrorState error={error} />}
 
         <Field label="Organisation name" error={fieldErrors.organisation_name}>
-          <Input
+          <Input className="h-10"
             value={form.organisation_name}
             placeholder="Acme Solar"
             onChange={(event) => setForm({ ...form, organisation_name: event.target.value })}
@@ -151,7 +189,7 @@ export function RegisterPage() {
         </Field>
 
         <Field label="Your name" error={fieldErrors.full_name}>
-          <Input
+          <Input className="h-10"
             autoComplete="name"
             value={form.full_name}
             onChange={(event) => setForm({ ...form, full_name: event.target.value })}
@@ -159,7 +197,7 @@ export function RegisterPage() {
         </Field>
 
         <Field label="Email" required error={fieldErrors.email}>
-          <Input
+          <Input className="h-10"
             type="email"
             autoComplete="email"
             required
@@ -172,9 +210,9 @@ export function RegisterPage() {
           label="Password"
           required
           error={fieldErrors.password || (error?.isValidation ? error.message : undefined)}
-          hint="At least 10 characters, combining three of: lowercase, uppercase, digits, symbols."
+          hint={PASSWORD_HINT}
         >
-          <Input
+          <Input className="h-10"
             type="password"
             autoComplete="new-password"
             required
@@ -183,7 +221,7 @@ export function RegisterPage() {
           />
         </Field>
 
-        <Button type="submit" className="w-full" isPending={isPending}>
+        <Button type="submit" size="lg" className="w-full" isPending={isPending}>
           Create organisation
         </Button>
       </form>
@@ -204,7 +242,7 @@ export function ForgotPasswordPage() {
       title="Reset your password"
       description="We will email you a link to choose a new one."
       footer={
-        <Link to="/login" className="font-medium text-primary hover:underline">
+        <Link to="/login" className={linkClass}>
           Back to sign in
         </Link>
       }
@@ -226,7 +264,7 @@ export function ForgotPasswordPage() {
         >
           <ErrorState error={error} />
           <Field label="Email" required>
-            <Input
+            <Input className="h-10"
               type="email"
               autoComplete="email"
               required
@@ -234,7 +272,7 @@ export function ForgotPasswordPage() {
               onChange={(event) => setEmail(event.target.value)}
             />
           </Field>
-          <Button type="submit" className="w-full" isPending={isPending}>
+          <Button type="submit" size="lg" className="w-full" isPending={isPending}>
             Send reset link
           </Button>
         </form>
@@ -259,7 +297,7 @@ export function ResetPasswordPage() {
       {!token ? (
         <p className="text-sm text-muted-foreground">
           This link is missing its reset token.{' '}
-          <Link to="/forgot-password" className="font-medium text-primary hover:underline">
+          <Link to="/forgot-password" className={linkClass}>
             Request a new one
           </Link>
           .
@@ -276,9 +314,9 @@ export function ResetPasswordPage() {
           <Field
             label="New password"
             required
-            hint="At least 10 characters, combining three of: lowercase, uppercase, digits, symbols."
+            hint={PASSWORD_HINT}
           >
-            <Input
+            <Input className="h-10"
               type="password"
               autoComplete="new-password"
               required
@@ -286,7 +324,7 @@ export function ResetPasswordPage() {
               onChange={(event) => setPassword(event.target.value)}
             />
           </Field>
-          <Button type="submit" className="w-full" isPending={isPending}>
+          <Button type="submit" size="lg" className="w-full" isPending={isPending}>
             Set new password
           </Button>
         </form>

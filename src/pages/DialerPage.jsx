@@ -28,11 +28,13 @@ import ProcessSelect from '../components/processes/ProcessSelect';
 import {
   Badge,
   Button,
+  Callout,
   Card,
   CardHeader,
   ErrorState,
   Field,
   Input,
+  Inset,
   PageHeader,
   Select,
   Spinner,
@@ -150,7 +152,7 @@ function ContactPicker({ selected, onPick, onClear }) {
 
   if (selected) {
     return (
-      <div className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
+      <div className="mb-4 flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm">
         <span>
           Calling <span className="font-medium">{selected.name || `contact #${selected.id}`}</span>
         </span>
@@ -176,7 +178,7 @@ function ContactPicker({ selected, onPick, onClear }) {
         </div>
       </Field>
       {search.length >= 2 && (
-        <ul className="max-h-48 overflow-y-auto rounded-xl border border-border" aria-label="Matching contacts">
+        <ul className="max-h-48 overflow-y-auto rounded-lg border border-border" aria-label="Matching contacts">
           {results.isLoading && <li className="px-3 py-2 text-xs text-muted-foreground">Searching…</li>}
           {!results.isLoading && items.length === 0 && (
             <li className="px-3 py-2 text-xs text-muted-foreground">No contact with a phone number matches.</li>
@@ -264,18 +266,13 @@ function AgentCallPanel({ destination, contactId, onPlaced }) {
         title="Send the AI agent"
         description="The platform places the call and your configured agent speaks. You are not connected."
       />
-      <div className="space-y-4 p-6">
+      <div className="space-y-4 p-4 sm:p-5">
         <ErrorState error={dial.error} />
 
         {dial.data && (
-          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3 text-sm">
-            <p className="font-medium text-emerald-700 dark:text-emerald-400">
-              Call placed to {formatPhone(dial.data.to_number)}
-            </p>
-            <p className="mt-0.5 text-muted-foreground">
-              It will appear in call history, with a transcript once it ends.
-            </p>
-          </div>
+          <Callout tone="success" title={`Call placed to ${formatPhone(dial.data.to_number)}`}>
+            It will appear in call logs, with a transcript once it ends.
+          </Callout>
         )}
 
         <Field label="Call process" hint="What the agent says and what it must find out.">
@@ -431,7 +428,7 @@ function HumanCallPanel({ destination, contactId, callerIds, callerIdsError }) {
         }
       />
 
-      <div className="space-y-4 p-6">
+      <div className="space-y-4 p-4 sm:p-5">
         <ErrorState error={start.error || callerIdsError || call.error || end.error} />
 
         <Field
@@ -453,10 +450,10 @@ function HumanCallPanel({ destination, contactId, callerIds, callerIdsError }) {
         </Field>
 
         {callerIds.length === 0 ? (
-          <p className="rounded-xl bg-muted p-3 text-sm text-muted-foreground">
+          <Inset className="text-muted-foreground">
             You have no number to call from. Ask an administrator to assign you a Twilio number
             under Phone numbers.
-          </p>
+          </Inset>
         ) : (
           <Field
             label="The customer will see"
@@ -481,10 +478,10 @@ function HumanCallPanel({ destination, contactId, callerIds, callerIdsError }) {
         {!activeCallId || ended ? (
           <>
             {ended && (
-              <div className="rounded-xl bg-muted p-3 text-sm">
+              <Inset>
                 <p className="font-medium">{formatPhone(current.to_number)}</p>
                 <p className="text-muted-foreground">{describeProgress(current, device)}</p>
-              </div>
+              </Inset>
             )}
             <Button
               className="w-full"
@@ -501,14 +498,14 @@ function HumanCallPanel({ destination, contactId, callerIds, callerIdsError }) {
           </>
         ) : (
           <div className="space-y-4">
-            <div className="rounded-2xl bg-muted p-5 text-center">
+            <Inset className="p-5 text-center">
               <p className="text-lg font-semibold tabular-nums">
                 {formatPhone(current?.to_number || destination)}
               </p>
               <p className="mt-1 text-sm text-muted-foreground" aria-live="polite">
                 {connected ? formatDuration(seconds) : describeProgress(current, device) || 'Starting…'}
               </p>
-            </div>
+            </Inset>
 
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               <Button

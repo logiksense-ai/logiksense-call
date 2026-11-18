@@ -93,6 +93,11 @@ class User(TimestampMixin, Base):
     def display_name(self) -> str:
         return (self.full_name or "").strip() or self.email
 
+    @property
+    def organisation_name(self) -> str:
+        """The organisation this person works in, as shown in their workspace."""
+        return self.tenant.name
+
 
 class TenantSettings(TimestampMixin, Base):
     """Integration configuration for an organisation.

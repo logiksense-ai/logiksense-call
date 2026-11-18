@@ -53,7 +53,7 @@ def _session_response(session: auth_service.Session_) -> SessionOut:
         access_token=session.access_token,
         refresh_token=session.refresh_token,
         expires_in=session.expires_in,
-        user=UserOut.model_validate(session.user),
+        user=MeOut.model_validate(session.user),
     )
 
 

@@ -154,8 +154,13 @@ class UserOut(Schema):
 
 
 class MeOut(UserOut):
+    """The signed-in person, as they see themselves."""
+
     phone_e164: Optional[str] = None
     sip_uri: Optional[str] = None
+    #: Named in the workspace header, so people in several organisations can
+    #: tell which one they are signed in to.
+    organisation_name: Optional[str] = None
 
 
 class ProfileUpdate(Schema):
@@ -180,7 +185,9 @@ class SessionOut(Schema):
     refresh_token: str
     token_type: str = "bearer"
     expires_in: int
-    user: UserOut
+    #: The person signing in, so the client renders their workspace without a
+    #: second round trip to /auth/me.
+    user: MeOut
 
 
 # =============================================================== contacts

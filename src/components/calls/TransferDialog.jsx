@@ -9,7 +9,17 @@ import {
 import { useAuth } from '../../auth/AuthProvider';
 import { useMutation, useQuery } from '../../hooks/useApi';
 import { formatPhone } from '../../lib/format';
-import { Button, Dialog, ErrorState, Field, FieldGroup, Input, Select, Textarea } from '../ui';
+import {
+  Button,
+  Dialog,
+  ErrorState,
+  Field,
+  FieldGroup,
+  Input,
+  Inset,
+  Select,
+  Textarea,
+} from '../ui';
 
 /**
  * Handing a live call to a person.
@@ -238,13 +248,13 @@ export default function TransferDialog({ open, onClose, callId, campaignId, onTr
         )}
 
         {consulting && (
-          <p className="rounded-xl bg-muted p-3 text-sm">
+          <Inset>
             The caller is on hold and you are connected to{' '}
             <span className="font-medium">
               {kind === 'number' ? formatPhone(target) : target}
             </span>
             .
-          </p>
+          </Inset>
         )}
       </div>
     </Dialog>

@@ -9,7 +9,6 @@ import {
   Button,
   Card,
   CardHeader,
-  Dialog,
   EmptyState,
   ErrorState,
   PageHeader,
@@ -191,7 +190,7 @@ function LiveCallCard({ call, session, onChanged }) {
       {/* Shown only when the provider actually reported a sentiment; most
           calls have none, and inventing one is what this page used to do. */}
       {(call.sentiment_label || call.sentiment_score != null) && (
-        <div className="mt-3 rounded-xl bg-muted px-3 py-2 text-xs">
+        <div className="mt-3 rounded-lg bg-muted px-3 py-2 text-xs">
           <span className="text-muted-foreground">Provider sentiment: </span>
           <span className="font-medium">
             {call.sentiment_label || call.sentiment_score.toFixed(2)}
@@ -253,7 +252,7 @@ function SessionRow({ session, onEnded }) {
   const end = useMutation(() => supervisionApi.end(session.session_id), { onSuccess: onEnded });
 
   return (
-    <li className="flex flex-wrap items-center justify-between gap-3 px-6 py-3">
+    <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
       <div className="min-w-0">
         <p className="text-sm font-medium capitalize">{session.mode}</p>
         <p className="text-xs text-muted-foreground">

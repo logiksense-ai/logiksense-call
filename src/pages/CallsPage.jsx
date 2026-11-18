@@ -30,8 +30,11 @@ import {
   formatPhone,
   CALL_DIRECTION_LABELS,
   CALL_KIND_LABELS,
+  PROVIDER_LABELS,
+  SENTIMENT_LABELS,
   labelFor,
 } from '../lib/format';
+import Transcript from '../components/calls/Transcript';
 import { isModuleEnabled } from '../lib/productSurface';
 
 const LIVE_STATUSES = new Set(['queued', 'ringing', 'in_progress']);
@@ -65,7 +68,7 @@ export default function CallsPage() {
 
   return (
     <>
-      <PageHeader title="Call history" description="Every attempt, and how it ended." />
+      <PageHeader title="Call logs" description="Every attempt, how it ended, and what was said." />
 
       <Card>
         <CardHeader
@@ -277,7 +280,7 @@ export function CallDetailPage() {
   return (
     <>
       <Button as={Link} to="/calls" variant="ghost" size="sm" className="-ml-3">
-        <ArrowLeft className="h-4 w-4" aria-hidden /> Call history
+        <ArrowLeft aria-hidden /> Call logs
       </Button>
 
       <PageHeader
@@ -307,7 +310,7 @@ export function CallDetailPage() {
 
       <ErrorState error={sync.error || cancel.error} />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <Stat
           label="Outcome"
           value={call.outcome ? labelFor(OUTCOME_LABELS, call.outcome) : 'In progress'}
@@ -327,7 +330,7 @@ export function CallDetailPage() {
           // Present only when the voice provider reported one. The softphone
           // used to display a fixed "Positive (0.88)" on every call.
           value={
-            call.sentiment_label ||
+            (call.sentiment_label && labelFor(SENTIMENT_LABELS, call.sentiment_label)) ||
             (call.sentiment_score != null ? call.sentiment_score.toFixed(2) : null)
           }
           hint={
@@ -344,11 +347,9 @@ export function CallDetailPage() {
             title="Transcript"
             description="As supplied by the voice provider once the call ended."
           />
-          <div className="p-6">
+          <div className="p-4 sm:p-5">
             {call.transcript ? (
-              <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed">
-                {call.transcript}
-              </pre>
+              <Transcript text={call.transcript} />
             ) : (
               <EmptyState
                 title="No transcript"
@@ -366,7 +367,7 @@ export function CallDetailPage() {
           {call.summary && (
             <Card>
               <CardHeader title="Summary" />
-              <p className="p-6 text-sm leading-relaxed">{call.summary}</p>
+              <p className="p-4 text-sm leading-relaxed sm:p-5">{call.summary}</p>
             </Card>
           )}
 
@@ -375,7 +376,7 @@ export function CallDetailPage() {
           {call.recording_url && (
             <Card>
               <CardHeader title="Recording" />
-              <div className="space-y-3 p-6">
+              <div className="space-y-3 p-4 sm:p-5">
                 <audio
                   controls
                   preload="none"
@@ -401,8 +402,8 @@ export function CallDetailPage() {
           <Card>
             <CardHeader title="Details" />
             <dl className="divide-y divide-border text-sm">
-              <Detail label="Provider" value={call.provider} />
-              <Detail label="Direction" value={call.direction} />
+              <Detail label="Provider" value={labelFor(PROVIDER_LABELS, call.provider)} />
+              <Detail label="Direction" value={labelFor(CALL_DIRECTION_LABELS, call.direction)} />
               <Detail
                 label="Caller ID"
                 value={call.from_number ? formatPhone(call.from_number) : '—'}
@@ -414,7 +415,7 @@ export function CallDetailPage() {
                 <Detail
                   label="Campaign"
                   value={
-                    <Link to={`/campaigns/${call.campaign_id}`} className="text-primary hover:underline">
+                    <Link to={`/campaigns/${call.campaign_id}`} className="underline-offset-4 hover:underline">
                       #{call.campaign_id}
                     </Link>
                   }
@@ -430,7 +431,7 @@ export function CallDetailPage() {
 
 function Detail({ label, value }) {
   return (
-    <div className="flex items-center justify-between gap-4 px-6 py-2.5">
+    <div className="flex items-center justify-between gap-4 px-4 py-2.5 sm:px-5">
       <dt className="text-muted-foreground">{label}</dt>
       <dd className="text-right font-medium">{value || '—'}</dd>
     </div>
@@ -455,7 +456,7 @@ function CallAnswers({ call }) {
   return (
     <Card>
       <CardHeader title="What the agent found out" description={process.data?.name} />
-      <dl className="divide-y divide-border px-6 pb-4 text-sm">
+      <dl className="divide-y divide-border px-4 pb-4 text-sm sm:px-5">
         {fields.map((field) => (
           <div key={field.key} className="flex justify-between gap-4 py-2">
             <dt className="text-muted-foreground">{field.label}</dt>
