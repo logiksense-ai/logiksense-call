@@ -43,6 +43,28 @@ venv/bin/python -m pytest
 
 Scale with `docker compose up --scale agent=N`. LiveKit balances sessions across workers by load.
 
+## Recordings
+
+Answered calls (not browser tests) are recorded as two-channel AAC: agent on the left channel, caller on the right.
+
+1. When the worker reports `answered`, the API asks LiveKit Egress to record the room straight to the bucket. The storage credentials go with that request, so the recorder holds none of its own.
+2. When the room closes, the recorder finishes the file and LiveKit sends a signed `egress_ended` webhook to `/api/v1/webhooks/engine`. Only then does the call get `recording_key`.
+3. Playback and download go through `/api/v1/calls/{id}/recording` on a signed, expiring link. The bucket is never exposed to the browser.
+4. The worker hourly deletes recordings past the organisation's retention period. The call and its transcript are kept.
+
+Organisations control three settings under Settings → Call recording: whether calls are recorded, the announcement the agent says after its greeting (standard wording by default), and how long recordings are kept.
+
+**Production (Cloudflare R2):**
+
+1. Create a bucket. For Australia, set the location hint to Oceania.
+2. Create an R2 API token with Object Read & Write on that bucket only.
+3. In `backend/.env`, set:
+   - `RECORDING_STORAGE_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com`
+   - `RECORDING_STORAGE_BUCKET`, `RECORDING_STORAGE_ACCESS_KEY` and `RECORDING_STORAGE_SECRET_KEY`
+4. Run the `egress` compose service.
+
+Recording stays off until all four storage values are set.
+
 ## Phone numbers
 
 - **Outbound.** A number on an organisation's carrier trunk (for example CrazyTel) dials through that trunk using the trunk's own credentials. Any other number dials through `LIVEKIT_SIP_OUTBOUND_TRUNK_ID`.
@@ -51,7 +73,6 @@ Scale with `docker compose up --scale agent=N`. LiveKit balances sessions across
 ## Not built yet (next phases)
 
 - Warm hand-off: transfer is cold (SIP REFER) today. Warm destinations are refused at save time rather than silently downgraded.
-- Call recording to S3 (LiveKit Egress).
 - Voicemail detection.
 - Speech catalogue under platform accounts (Standard/Pro/Ultra tiers), replacing per-tenant ElevenLabs keys.
 - Removing provider names from customer-facing copy.

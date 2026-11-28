@@ -87,5 +87,10 @@ class RuntimeSession(TimestampMixin, Base):
     #: arrives late (a worker restarted, a queue backed up) must not dial
     #: someone minutes after the call was meant to happen.
     claim_expires_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    #: The recording of the conversation, while the media server is making it:
+    #: the recorder's job id and where the file will land. The call is given
+    #: the key only once the recorder reports the file complete.
+    egress_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, unique=True)
+    recording_key: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
     tenant: Mapped[Tenant] = relationship()

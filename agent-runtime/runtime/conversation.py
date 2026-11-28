@@ -214,7 +214,10 @@ class Conversation:
         session.on("close", lambda event: asyncio.create_task(self._on_close(event)))
         self.ctx.add_shutdown_callback(self._on_shutdown)
 
-        agent = Agent(instructions=instructions.build(self.job.agent), tools=self._tools())
+        agent = Agent(
+            instructions=instructions.build(self.job.agent, recorded=self.job.recording is not None),
+            tools=self._tools(),
+        )
         # An outbound call listens to the phone leg it dials, not whoever joins
         # first; inbound and test sessions have exactly one other participant.
         room_options = (
@@ -278,6 +281,9 @@ class Conversation:
             self.session.generate_reply(
                 instructions="Open the conversation as your instructions describe: greet the person and say who you are."
             )
+        # Said once, straight after the greeting, before the conversation proper.
+        if self.job.recording and self.job.recording.disclosure:
+            self.session.say(self.job.recording.disclosure, allow_interruptions=False)
 
     def _on_user_state(self, event: UserStateChangedEvent) -> None:
         if event.new_state != "away" or self.session is None or self._closing:

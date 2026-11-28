@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Ban, Download, PhoneCall, RefreshCw, Search } from 'lucide-react';
-import { resolveApiUrl } from '../api/client';
+import { recordingDownloadUrl, resolveApiUrl } from '../api/client';
 import { calls as callsApi, processes as processesApi } from '../api/endpoints';
 import { useDebounced, useMutation, usePagination, useQuery } from '../hooks/useApi';
 import {
@@ -385,15 +385,8 @@ export function CallDetailPage() {
                 >
                   Your browser cannot play this recording.
                 </audio>
-                <Button
-                  as="a"
-                  href={resolveApiUrl(call.recording_url)}
-                  target="_blank"
-                  rel="noreferrer"
-                  variant="outline"
-                  size="sm"
-                >
-                  <Download className="h-4 w-4" aria-hidden /> Open recording
+                <Button as="a" href={recordingDownloadUrl(call.recording_url)} variant="outline" size="sm">
+                  <Download className="h-4 w-4" aria-hidden /> Download
                 </Button>
               </div>
             </Card>

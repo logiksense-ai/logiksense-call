@@ -1,6 +1,7 @@
 """Call history and manual dialling."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import time
@@ -35,6 +36,7 @@ from app.services import (
     dialer,
     human_calls,
     processes as process_service,
+    recordings,
     handoffs as handoff_service,
     voices as voice_service,
 )
@@ -64,6 +66,8 @@ def _present(call: Call, schema: type[CallOut] = CallOut) -> CallOut:
 
 def _stored_recording(call: Call) -> Optional[str]:
     """A recording the provider kept, whether or not a browser can fetch it."""
+    if call.recording_key:
+        return call.recording_key
     if call.recording_url:
         return call.recording_url
     if call.provider is Provider.VAPI and isinstance(call.provider_payload, dict):
@@ -74,14 +78,14 @@ def _stored_recording(call: Call) -> Optional[str]:
 def _browser_recording_url(call: Call) -> Optional[str]:
     """The URL the player uses.
 
-    Vapi and the human-call carrier both hold the file behind account
-    credentials. The browser is given a short-lived signed link to this API,
+    Our own store, Vapi and the human-call carrier all hold the file behind
+    account credentials. The browser is given a short-lived signed link to this API,
     which fetches the audio. A provider URL the browser can already play is
     returned as stored.
     """
     if not _stored_recording(call):
         return None
-    if call.provider is human_calls.CARRIER or call.provider is Provider.VAPI:
+    if call.recording_key or call.provider is human_calls.CARRIER or call.provider is Provider.VAPI:
         expires_at = int(time.time()) + RECORDING_LINK_TTL_SECONDS
         signature = sign_expiring(f"call-recording:{call.id}", expires_at)
         return f"/api/v1/calls/{call.id}/recording?exp={expires_at}&sig={signature}"
@@ -145,7 +149,12 @@ def get_call(call_id: int, scope: Scope) -> CallDetailOut:
 
 @router.get("/{call_id}/recording")
 async def stream_recording(
-    call_id: int, exp: int, sig: str, request: Request, db: DbSession
+    call_id: int,
+    exp: int,
+    sig: str,
+    request: Request,
+    db: DbSession,
+    download: bool = False,
 ) -> StreamingResponse:
     """Play a recording the browser cannot fetch itself.
 
@@ -161,7 +170,9 @@ async def stream_recording(
 
     raw_range = request.headers.get("range")
     range_header = raw_range if raw_range and len(raw_range) <= 64 and _RANGE.fullmatch(raw_range) else None
-    if call.provider is Provider.VAPI:
+    if call.recording_key:
+        client, upstream = await _open_stored_recording(call, range_header)
+    elif call.provider is Provider.VAPI:
         client, upstream = await _open_vapi_recording(db, call, range_header)
     elif call.provider is human_calls.CARRIER:
         client, upstream = await _open_carrier_recording(call, range_header)
@@ -172,7 +183,13 @@ async def stream_recording(
         await upstream.aclose()
         await client.aclose()
         raise NotFoundError("Recording")
-    return _audio_response(client, upstream)
+    return _audio_response(
+        client,
+        upstream,
+        filename=f"call-{call.id}" if download else None,
+        # The store labels the recorder's file generically; it is always AAC audio.
+        media_type="audio/mp4" if call.recording_key else None,
+    )
 
 
 async def _open_vapi_recording(
@@ -186,6 +203,26 @@ async def _open_vapi_recording(
     except ProviderError:
         logger.info("recording_unavailable call_id=%s provider=vapi", call.id)
         raise NotFoundError("Recording") from None
+
+
+async def _open_stored_recording(
+    call: Call, range_header: Optional[str]
+) -> tuple[httpx.AsyncClient, httpx.Response]:
+    """A recording in the platform's own store, through a link only this API sees."""
+    try:
+        url = await asyncio.to_thread(recordings.playback_url, call.recording_key)
+    except Exception:
+        logger.warning("recording_link_failed call_id=%s", call.id)
+        raise NotFoundError("Recording") from None
+    client = httpx.AsyncClient(timeout=60)
+    headers = {"Range": range_header} if range_header else None
+    try:
+        upstream = await client.send(client.build_request("GET", url, headers=headers), stream=True)
+    except httpx.HTTPError:
+        await client.aclose()
+        logger.info("recording_unavailable call_id=%s provider=store", call.id)
+        raise NotFoundError("Recording") from None
+    return client, upstream
 
 
 async def _open_carrier_recording(
@@ -208,7 +245,16 @@ async def _open_carrier_recording(
     return client, upstream
 
 
-def _audio_response(client: httpx.AsyncClient, upstream: httpx.Response) -> StreamingResponse:
+_AUDIO_EXTENSIONS = {"audio/mp4": "m4a", "audio/mpeg": "mp3", "audio/ogg": "ogg", "audio/wav": "wav"}
+
+
+def _audio_response(
+    client: httpx.AsyncClient,
+    upstream: httpx.Response,
+    *,
+    filename: Optional[str] = None,
+    media_type: Optional[str] = None,
+) -> StreamingResponse:
     async def body():
         try:
             async for chunk in upstream.aiter_bytes():
@@ -217,10 +263,13 @@ def _audio_response(client: httpx.AsyncClient, upstream: httpx.Response) -> Stre
             await upstream.aclose()
             await client.aclose()
 
-    media_type = (upstream.headers.get("content-type") or "audio/wav").split(";", 1)[0].strip()
+    media_type = media_type or (upstream.headers.get("content-type") or "audio/wav").split(";", 1)[0].strip()
     if not media_type.startswith("audio/"):
         media_type = "audio/wav"
     headers = {"Cache-Control": "private, max-age=0"}
+    if filename:
+        extension = _AUDIO_EXTENSIONS.get(media_type, media_type.split("/", 1)[1])
+        headers["Content-Disposition"] = f'attachment; filename="{filename}.{extension}"'
     for name in ("accept-ranges", "content-range", "content-length"):
         value = upstream.headers.get(name)
         if value:

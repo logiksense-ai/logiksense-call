@@ -1053,6 +1053,16 @@ class TenantSettingsOut(Schema):
     low_balance_threshold: Decimal = Decimal("0")
     #: The process used wherever none is chosen.
     default_process_id: Optional[int] = None
+    #: Calls on the built-in engine are recorded.
+    record_calls: bool = True
+    #: What the agent says about recording after its greeting; the standard
+    #: wording when none is set, nothing when empty.
+    recording_disclosure: str = ""
+    recording_disclosure_default: str = ""
+    #: Days recordings are kept after the call. Null keeps them.
+    recording_retention_days: Optional[int] = None
+    #: True when this deployment can record calls at all.
+    recordings_available: bool = False
 
     vapi_api_key_masked: str = ""
     crm_api_key_masked: str = ""
@@ -1100,6 +1110,11 @@ class TenantSettingsUpdate(Schema):
     low_balance_threshold: Optional[Annotated[Decimal, Field(ge=0, le=1_000_000)]] = None
     #: Send null to clear it.
     default_process_id: Optional[int] = None
+    record_calls: Optional[bool] = None
+    #: Send null for the standard wording, "" for no announcement.
+    recording_disclosure: Optional[Annotated[str, Field(max_length=300)]] = None
+    #: Send null to keep recordings indefinitely.
+    recording_retention_days: Optional[Annotated[int, Field(ge=1, le=3650)]] = None
 
     # Write-only. Omit to leave unchanged; send "" to clear.
     vapi_api_key: Optional[Annotated[str, Field(max_length=512)]] = None

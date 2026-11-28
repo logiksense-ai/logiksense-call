@@ -38,6 +38,7 @@ from app.models.runtime import RuntimeSession
 from app.models.telephony import CarrierTrunk, PhoneNumber
 from app.models.tenancy import User
 from app.providers.base import AgentSpec, CallSnapshot, OutboundCallRequest
+from app.services import recordings
 
 logger = logging.getLogger(__name__)
 
@@ -199,6 +200,7 @@ def open_outbound(db: Session, *, tenant_id: int, request: OutboundCallRequest) 
             "ringing_timeout_seconds": RINGING_TIMEOUT_SECONDS,
         },
         "max_duration_seconds": request.max_duration_seconds or settings.runtime_max_call_seconds,
+        "recording": recordings.plan(db, tenant_id),
     }
     session = _open(
         db,
@@ -275,6 +277,7 @@ def open_inbound(
         "agent": agent_document(agent),
         "dial": None,
         "max_duration_seconds": settings.runtime_max_call_seconds,
+        "recording": recordings.plan(db, number.tenant_id),
     }
     session = _open(
         db,

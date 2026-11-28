@@ -486,3 +486,39 @@ def _signalwire_credentials() -> ProviderCredentials:
         project_id=settings.signalwire_project_id,
         space_url=settings.signalwire_space_url,
     )
+
+
+# ------------------------------------------------------- built-in engine
+@router.post("/engine", include_in_schema=False)
+async def engine_event(
+    request: Request,
+    db: DbSession,
+    authorization: Annotated[Optional[str], Header()] = None,
+) -> dict:
+    """Notifications from the media server behind the built-in engine.
+
+    Signed with the platform's media-server secret. Only the recorder's
+    finish matters here; everything about the conversation itself arrives
+    from the agent workers over the runtime API.
+    """
+    from livekit import api as lk
+
+    from app.providers import livekit_server
+    from app.services import recordings
+
+    body = (await request.body()).decode("utf-8", errors="replace")
+    try:
+        event = livekit_server.parse_webhook(body, authorization)
+    except Exception as exc:  # the library raises plain exceptions on a bad signature
+        logger.warning("engine_webhook_rejected error=%s", type(exc).__name__)
+        raise AuthenticationError("Invalid signature.") from None
+
+    if event.event == "egress_ended" and event.HasField("egress_info"):
+        info = event.egress_info
+        recordings.on_recorder_finished(
+            db,
+            egress_id=info.egress_id,
+            status=lk.EgressStatus.Name(info.status),
+            error=info.error,
+        )
+    return {"received": True}

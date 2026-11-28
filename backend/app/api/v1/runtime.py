@@ -24,7 +24,7 @@ from app.core.errors import ValidationError
 from app.db.session import get_db
 from app.providers import webhook_auth
 from app.schemas.runtime import InboundSessionRequest, RuntimeEventIn
-from app.services import runtime_sessions
+from app.services import recordings, runtime_sessions
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +82,8 @@ async def post_event(reference: str, request: Request, worker: Worker, db: DbSes
         raise ValidationError("This session belongs to another worker.")
     runtime_sessions.record_event(db, session, event.model_dump(mode="python", exclude_none=True))
     db.commit()
+    if event.type == "answered":
+        await recordings.start(db, session)
     return {"received": True, "state": session.state.value}
 
 

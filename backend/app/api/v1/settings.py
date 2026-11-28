@@ -47,6 +47,7 @@ from app.services import (
     chatwoot as chatwoot_service,
     events,
     handoffs as handoff_service,
+    recordings,
     voices as voice_service,
     webhooks as webhook_service,
 )
@@ -83,6 +84,13 @@ def _to_out(scope: Scope, row: TenantSettings) -> TenantSettingsOut:
         webhook_secret_set=bool(decrypt_secret(row.webhook_secret)),
         low_balance_threshold=row.low_balance_threshold or Decimal("0"),
         default_process_id=row.default_process_id,
+        record_calls=row.record_calls if row.record_calls is not None else True,
+        recording_disclosure=(
+            recordings.DEFAULT_DISCLOSURE if row.recording_disclosure is None else row.recording_disclosure
+        ),
+        recording_disclosure_default=recordings.DEFAULT_DISCLOSURE,
+        recording_retention_days=row.recording_retention_days,
+        recordings_available=app_settings.recordings_configured,
         vapi_api_key_masked=mask_secret(decrypt_secret(row.vapi_api_key)),
         elevenlabs_api_key_masked=mask_secret(decrypt_secret(row.elevenlabs_api_key)),
         crazytel_api_key_masked=mask_secret(decrypt_secret(row.crazytel_api_key)),
@@ -214,6 +222,13 @@ async def update_settings(data: TenantSettingsUpdate, scope: AdminScope) -> Tena
             process_service.get(scope.db, scope.tenant_id, process_id)
         default_changed = process_id != row.default_process_id
         row.default_process_id = process_id
+
+    if "recording_disclosure" in payload:
+        wording = payload.pop("recording_disclosure")
+        # Null restores the standard wording; empty deliberately says nothing.
+        row.recording_disclosure = None if wording is None else " ".join(wording.split())
+    if "recording_retention_days" in payload:
+        row.recording_retention_days = payload.pop("recording_retention_days")
 
     if "webhook_events" in payload:
         chosen = payload.pop("webhook_events")

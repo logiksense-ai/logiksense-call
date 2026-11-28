@@ -82,6 +82,9 @@ export default function SettingsPage() {
         webhook_events: query.data.webhook_events ?? null,
         low_balance_threshold: query.data.low_balance_threshold ?? '0',
         default_process_id: query.data.default_process_id ?? null,
+        record_calls: query.data.record_calls ?? true,
+        recording_disclosure: query.data.recording_disclosure ?? '',
+        recording_retention_days: query.data.recording_retention_days ?? null,
       });
     }
   }, [query.data, form]);
@@ -94,7 +97,20 @@ export default function SettingsPage() {
   const strictest = strictestEngine(engines.data, query.data?.available_voice_providers);
 
   const save = useMutation(
-    () => settingsApi.update({ ...form, ...secrets, handoff_settings: handoffPayload(form.handoff_settings) }),
+    () =>
+      settingsApi.update({
+        ...form,
+        ...secrets,
+        handoff_settings: handoffPayload(form.handoff_settings),
+        // Not chosen is not a choice: an empty engine would be refused.
+        voice_ai_provider: form.voice_ai_provider || undefined,
+        // The standard wording is stored as "standard", so it follows the
+        // platform's if that ever changes.
+        recording_disclosure:
+          form.recording_disclosure.trim() === query.data.recording_disclosure_default
+            ? null
+            : form.recording_disclosure,
+      }),
     {
       onSuccess: () => {
         setSecrets({});
@@ -142,7 +158,11 @@ export default function SettingsPage() {
       )}
 
       <PageSections
-        sections={SETTINGS_SECTIONS.filter((section) => !section.module || isModuleEnabled(section.module))}
+        sections={SETTINGS_SECTIONS.filter(
+          (section) =>
+            (!section.module || isModuleEnabled(section.module)) &&
+            (section.id !== 'recording' || data.recordings_available),
+        )}
       >
         {isModuleEnabled('human_calling') && (
           <div id="my-device">
@@ -364,6 +384,68 @@ export default function SettingsPage() {
           </div>
         </Card>
 
+        {data.recordings_available && (
+          <Card id="recording">
+            <CardHeader
+              title="Call recording"
+              description="Calls answered by your agents are recorded in two channels — agent and caller — and kept with the call."
+            />
+            <div className="space-y-4 p-4 sm:p-5">
+              <Toggle
+                disabled={!canEdit}
+                checked={form.record_calls}
+                onChange={(value) => setForm({ ...form, record_calls: value })}
+                label="Record calls"
+                description="Browser tests are never recorded."
+              />
+              <Field
+                label="Recording announcement"
+                hint="Said once, straight after the greeting. Leave it empty to say nothing — check that suits the law where you call."
+              >
+                <Textarea
+                  rows={2}
+                  maxLength={300}
+                  disabled={!canEdit || !form.record_calls}
+                  value={form.recording_disclosure}
+                  onChange={(event) => setForm({ ...form, recording_disclosure: event.target.value })}
+                />
+              </Field>
+              {canEdit && form.record_calls && form.recording_disclosure.trim() !== data.recording_disclosure_default && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setForm({ ...form, recording_disclosure: data.recording_disclosure_default })}
+                >
+                  Use the standard wording
+                </Button>
+              )}
+              <Field label="Keep recordings for" hint="After that the audio is deleted; the transcript and call record stay.">
+                <Select
+                  className="w-48"
+                  disabled={!canEdit}
+                  value={form.recording_retention_days ?? ''}
+                  onChange={(event) =>
+                    setForm({
+                      ...form,
+                      recording_retention_days: event.target.value ? Number(event.target.value) : null,
+                    })
+                  }
+                >
+                  {RETENTION_CHOICES.map((choice) => (
+                    <option key={choice.label} value={choice.days ?? ''}>
+                      {choice.label}
+                    </option>
+                  ))}
+                  {form.recording_retention_days &&
+                    !RETENTION_CHOICES.some((choice) => choice.days === form.recording_retention_days) && (
+                      <option value={form.recording_retention_days}>{form.recording_retention_days} days</option>
+                    )}
+                </Select>
+              </Field>
+            </div>
+          </Card>
+        )}
+
         {isModuleEnabled('inbox') && <Card id="inbox">
           <CardHeader
             title="Shared inbox"
@@ -524,9 +606,21 @@ const SETTINGS_SECTIONS = [
   { id: 'voice', label: 'Voice' },
   { id: 'handoff', label: 'Hand-off' },
   { id: 'reputation', label: 'Caller-ID reputation' },
+  { id: 'recording', label: 'Call recording' },
   { id: 'inbox', label: 'Shared inbox', module: 'inbox' },
   { id: 'contact-source', label: 'Contact source' },
   { id: 'webhooks', label: 'Webhooks' },
+];
+
+/** How long recordings can be kept; null keeps them until deleted. */
+const RETENTION_CHOICES = [
+  { days: 30, label: '30 days' },
+  { days: 90, label: '90 days' },
+  { days: 180, label: '6 months' },
+  { days: 365, label: '1 year' },
+  { days: 730, label: '2 years' },
+  { days: 2555, label: '7 years' },
+  { days: null, label: 'Until deleted' },
 ];
 
 /**

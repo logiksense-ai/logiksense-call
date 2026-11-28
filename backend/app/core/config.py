@@ -152,6 +152,21 @@ class Settings(BaseSettings):
     #: specific is set, in seconds. A ceiling against a call that never ends.
     runtime_max_call_seconds: int = 1800
 
+    # ------------------------------------------------------------ recordings
+    #: S3-compatible object store for call recordings made by the built-in
+    #: engine: Cloudflare R2 in production (endpoint
+    #: ``https://<account>.r2.cloudflarestorage.com``, region ``auto``), any
+    #: S3 API locally. The media server's recorder writes to it directly; this
+    #: API only reads back, signs, and deletes.
+    recording_storage_endpoint: str = ""
+    recording_storage_bucket: str = ""
+    recording_storage_region: str = "auto"
+    recording_storage_access_key: str = ""
+    recording_storage_secret_key: SecretStr = SecretStr("")
+    #: How the media server reaches the store, when it differs from how this
+    #: API does (a container network name locally). Defaults to the endpoint.
+    recording_storage_recorder_endpoint: str = ""
+
     # ----------------------------------------------------------------- email
     smtp_host: str = ""
     smtp_port: int = 587
@@ -293,6 +308,17 @@ class Settings(BaseSettings):
             and self.livekit_api_key
             and self.livekit_api_secret.get_secret_value()
             and self.runtime_shared_secret.get_secret_value()
+        )
+
+    @property
+    def recordings_configured(self) -> bool:
+        """Calls on the built-in engine can be recorded and played back."""
+        return bool(
+            self.platform_voice_configured
+            and self.recording_storage_endpoint
+            and self.recording_storage_bucket
+            and self.recording_storage_access_key
+            and self.recording_storage_secret_key.get_secret_value()
         )
 
     @property

@@ -175,6 +175,17 @@ class TenantSettings(TimestampMixin, Base):
         ForeignKey("call_processes.id", ondelete="RESTRICT", use_alter=True), nullable=True
     )
 
+    # Call recording (built-in engine)
+    record_calls: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default="true", nullable=False
+    )
+    #: Said to the other party once the agent has greeted them. Null means the
+    #: platform's standard wording; an empty string means no announcement,
+    #: which the organisation takes responsibility for.
+    recording_disclosure: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    #: Days a recording is kept after the call ends. Null keeps it.
+    recording_retention_days: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
     # Caller-ID reputation policy
     auto_rotation_enabled: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default="true", nullable=False

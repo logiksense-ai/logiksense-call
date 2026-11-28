@@ -67,6 +67,69 @@ def _client() -> lk.LiveKitAPI:
     )
 
 
+def _storage() -> lk.S3Upload:
+    """Where the recorder writes. Path-style, which R2 and every S3 API accept."""
+    return lk.S3Upload(
+        access_key=settings.recording_storage_access_key,
+        secret=settings.recording_storage_secret_key.get_secret_value(),
+        region=settings.recording_storage_region or "auto",
+        endpoint=settings.recording_storage_recorder_endpoint or settings.recording_storage_endpoint,
+        bucket=settings.recording_storage_bucket,
+        force_path_style=True,
+    )
+
+
+async def start_recording(*, reference: str, key: str) -> str:
+    """Record the session's room to the object store; returns the job id.
+
+    Audio only (AAC in MP4, which every browser plays), two channels: the
+    agent on one, everyone else on the other, so either side can be heard or
+    transcribed on its own. The recorder stops by itself when the room closes.
+    """
+    _require_configured()
+    request = lk.RoomCompositeEgressRequest(
+        room_name=reference,
+        audio_only=True,
+        audio_mixing=lk.AudioMixing.DUAL_CHANNEL_AGENT,
+        file_outputs=[
+            lk.EncodedFileOutput(
+                file_type=lk.EncodedFileType.MP4,
+                filepath=key,
+                s3=_storage(),
+                # The recorder's own JSON beside each file: nothing reads it,
+                # and retention would leave it behind.
+                disable_manifest=True,
+            )
+        ],
+    )
+    try:
+        async with _client() as client:
+            info = await client.egress.start_room_composite_egress(request)
+    except lk.ServerError as exc:
+        logger.warning("recording_start_failed reference=%s code=%s", reference, exc.code)
+        raise ProviderError(
+            "The call could not be recorded.", provider=ENGINE_LABEL, upstream=str(exc)[:500]
+        ) from exc
+    except OSError as exc:
+        logger.warning("recording_start_unreachable reference=%s", reference)
+        raise ProviderError(
+            "The call could not be recorded.", provider=ENGINE_LABEL, upstream=str(exc)[:500]
+        ) from exc
+    return info.egress_id
+
+
+def parse_webhook(body: str, authorization: Optional[str]) -> lk.WebhookEvent:
+    """A notification from the media server, once its signature checks out.
+
+    The server signs each one with our API secret and a hash of the body.
+    """
+    _require_configured()
+    receiver = lk.WebhookReceiver(
+        lk.TokenVerifier(settings.livekit_api_key, settings.livekit_api_secret.get_secret_value())
+    )
+    return receiver.receive(body, authorization or "")
+
+
 def dispatch_metadata(reference: str) -> str:
     """What a worker is told about the session it has been given.
 

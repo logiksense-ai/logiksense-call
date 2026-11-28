@@ -199,3 +199,18 @@ async def test_a_call_where_the_contact_never_spoke_is_not_analysed():
 
     result = await analysis.analyse(Unreachable(), turns=[{"role": "agent", "text": "Hello?"}], capture=CAPTURE, timeout=1)
     assert result == analysis.Analysis()
+
+
+# -------------------------------------------------------------- recording
+def test_a_recorded_call_is_announced_and_the_agent_knows():
+    job = job_module.parse(_document(recording={"disclosure": "  This call is recorded.  "}))
+    assert job.recording == job_module.Recording(disclosure="This call is recorded.")
+    assert instructions.RECORDING_NOTE in instructions.build(job.agent, recorded=True)
+    assert instructions.RECORDING_NOTE not in instructions.build(job.agent)
+
+
+def test_recording_without_an_announcement_and_no_recording_at_all():
+    assert job_module.parse(_document(recording={"disclosure": ""})).recording == job_module.Recording(disclosure=None)
+    assert job_module.parse(_document()).recording is None
+    with pytest.raises(job_module.JobError):
+        job_module.parse(_document(recording="yes"))

@@ -248,6 +248,15 @@ export function resolveApiUrl(url) {
   return url;
 }
 
+/**
+ * The same recording as a file to save. Links this API signs accept
+ * `download`; a provider's own address is returned unchanged.
+ */
+export function recordingDownloadUrl(url) {
+  if (!url?.startsWith('/')) return resolveApiUrl(url);
+  return resolveApiUrl(`${url}${url.includes('?') ? '&' : '?'}download=true`);
+}
+
 export const api = {
   get: (path, options) => send('GET', path, options),
   post: (path, body, options) => send('POST', path, { ...options, body }),

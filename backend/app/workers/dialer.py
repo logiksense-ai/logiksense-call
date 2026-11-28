@@ -31,11 +31,13 @@ from app.core.config import settings
 from app.db.session import SessionLocal
 from app.models.calling import CampaignLead
 from app.models.enums import LeadStatus
-from app.services import dialer, numbers as number_service, reconciliation, webhooks as webhook_service
+from app.services import dialer, numbers as number_service, reconciliation, recordings, webhooks as webhook_service
 
 logger = logging.getLogger(__name__)
 
 MAX_IDLE_INTERVAL_SECONDS = 30.0
+#: How often expired recordings are swept.
+RECORDING_PURGE_INTERVAL_SECONDS = 3600.0
 
 #: The worker running in this process, if any. Lets a route that creates work
 #: wake it immediately instead of leaving a freshly started campaign waiting out
@@ -66,6 +68,7 @@ class DialerWorker:
         # Monotonic clock, so a wall-clock jump cannot skip or double a pass.
         # Zero means "never", so the first pass runs on the first tick.
         self._last_rotation_at: float = 0.0
+        self._last_recording_purge_at: float = 0.0
 
     # ----------------------------------------------------------- lifecycle
     def start(self) -> None:
@@ -184,6 +187,7 @@ class DialerWorker:
         # webhooks still needs its calls to resolve.
         reconciled = await self._reconcile()
         await self._rotate_if_due()
+        await self._purge_recordings_if_due()
         delivered = await self._deliver_webhooks()
 
         return result.dialled > 0 or reconciled or delivered
@@ -223,6 +227,26 @@ class DialerWorker:
                 )
         except Exception:
             logger.exception("rotation_pass_failed worker_id=%s", self.worker_id)
+
+    async def _purge_recordings_if_due(self) -> None:
+        """Delete recordings past their organisation's retention period.
+
+        Hourly is ample for a period counted in days. Runs off the event loop:
+        the object store client blocks. Never allowed to stop dialling.
+        """
+        now = time.monotonic()
+        if now - self._last_recording_purge_at < RECORDING_PURGE_INTERVAL_SECONDS:
+            return
+        self._last_recording_purge_at = now
+
+        def purge():
+            with SessionLocal() as db:
+                return recordings.purge_expired(db)
+
+        try:
+            await asyncio.to_thread(purge)
+        except Exception:
+            logger.exception("recording_purge_failed worker_id=%s", self.worker_id)
 
     async def _reconcile(self) -> bool:
         try:

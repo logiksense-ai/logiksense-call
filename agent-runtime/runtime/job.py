@@ -82,12 +82,20 @@ class Agent:
 
 
 @dataclass(frozen=True)
+class Recording:
+    """The call is recorded; ``disclosure`` is said after the greeting."""
+
+    disclosure: Optional[str]
+
+
+@dataclass(frozen=True)
 class Job:
     reference: str
     kind: str  # outbound | inbound | test
     agent: Agent
     dial: Optional[Dial]
     max_duration_seconds: int
+    recording: Optional[Recording] = None
 
     @property
     def is_phone_call(self) -> bool:
@@ -194,4 +202,14 @@ def parse(document: Mapping[str, Any]) -> Job:
         agent=agent,
         dial=dial,
         max_duration_seconds=int(document.get("max_duration_seconds") or 1800),
+        recording=_recording(document.get("recording")),
     )
+
+
+def _recording(data: Any) -> Optional[Recording]:
+    if data is None:
+        return None
+    if not isinstance(data, Mapping):
+        raise JobError("recording must be an object")
+    disclosure = _optional(data, "disclosure", str)
+    return Recording(disclosure=disclosure.strip() if disclosure and disclosure.strip() else None)

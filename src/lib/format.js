@@ -343,6 +343,7 @@ export const USER_DEVICE_LABELS = {
 
 /** Vendors are proper nouns; the API sends their slugs. */
 export const PROVIDER_LABELS = {
+  platform: 'Built-in engine',
   vapi: 'Vapi',
   signalwire: 'SignalWire',
   twilio: 'Twilio',

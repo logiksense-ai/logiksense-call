@@ -15,6 +15,7 @@ from sqlalchemy import (
     String,
     Text,
     Time,
+    text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -258,6 +259,14 @@ class Call(TimestampMixin, Base):
         Index("ix_calls_tenant_id_kind", "tenant_id", "kind"),
         Index("ix_calls_from_number_id_ended_at", "from_number_id", "ended_at"),
         Index("ix_calls_campaign_id_outcome", "campaign_id", "outcome"),
+        # The retention sweep: only calls that still hold a recording.
+        Index(
+            "ix_calls_held_recordings",
+            "tenant_id",
+            "ended_at",
+            postgresql_where=text("recording_key IS NOT NULL"),
+            sqlite_where=text("recording_key IS NOT NULL"),
+        ),
         CheckConstraint("duration_seconds IS NULL OR duration_seconds >= 0", name="duration_non_negative"),
     )
 
@@ -327,6 +336,9 @@ class Call(TimestampMixin, Base):
     duration_seconds: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 
     recording_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    #: A recording held in the platform's own store (the built-in engine), as
+    #: its object key. Cleared when the organisation's retention period lapses.
+    recording_key: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     transcript: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     #: Sentiment as reported by the voice provider's own analysis, when it

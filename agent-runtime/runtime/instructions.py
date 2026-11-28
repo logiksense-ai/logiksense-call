@@ -65,6 +65,18 @@ def _handoff_block(destinations: tuple[Destination, ...]) -> str:
     )
 
 
-def build(agent: Agent) -> str:
-    sections = [agent.prompt.strip(), PHONE_RULES, _context_block(dict(agent.context)), _handoff_block(agent.handoff)]
+RECORDING_NOTE = (
+    "This call is recorded, and the person has been told so. If they ask, confirm it plainly. "
+    "If they object to being recorded, offer to end the call."
+)
+
+
+def build(agent: Agent, *, recorded: bool = False) -> str:
+    sections = [
+        agent.prompt.strip(),
+        PHONE_RULES,
+        RECORDING_NOTE if recorded else "",
+        _context_block(dict(agent.context)),
+        _handoff_block(agent.handoff),
+    ]
     return "\n\n".join(section for section in sections if section)
