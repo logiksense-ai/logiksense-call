@@ -15,6 +15,7 @@ from app.api.v1 import (
     auth,
     automations,
     processes,
+    runtime,
     billing,
     calls,
     campaigns,
@@ -48,6 +49,7 @@ api_router.include_router(telephony.router)
 api_router.include_router(voices.router)
 api_router.include_router(automations.router)
 api_router.include_router(processes.router)
+api_router.include_router(runtime.router)
 api_router.include_router(webhooks.router)
 
 

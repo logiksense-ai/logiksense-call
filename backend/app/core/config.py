@@ -125,6 +125,33 @@ class Settings(BaseSettings):
     #: here. An organisation needs its own key only to use its own voices.
     elevenlabs_api_key: SecretStr = SecretStr("")
 
+    # -------------------------------------------------------- voice runtime
+    #: The platform's own voice engine: a LiveKit server (self-hosted) that
+    #: carries media, and agent workers (``agent-runtime/``) that run the
+    #: conversation. ``livekit_url`` is how this API reaches the server;
+    #: ``livekit_public_url`` is how a browser does, and differs behind NAT or
+    #: a load balancer.
+    livekit_url: str = ""
+    livekit_public_url: str = ""
+    livekit_api_key: str = ""
+    livekit_api_secret: SecretStr = SecretStr("")
+    #: The name agent workers register under; dispatch is explicit, so a
+    #: worker only ever receives the sessions it was asked to run.
+    livekit_agent_name: str = "voice-agent"
+    #: Outbound SIP trunk pre-provisioned on the LiveKit server, for numbers
+    #: whose carrier is not a trunk of the organisation's own (a platform
+    #: Twilio/Telnyx number). Numbers on an organisation's trunk dial through
+    #: that trunk directly.
+    livekit_sip_outbound_trunk_id: str = ""
+    #: Shared with the agent workers, which sign every request they make to
+    #: the runtime API with it. Generate with ``openssl rand -hex 32``.
+    runtime_shared_secret: SecretStr = SecretStr("")
+    #: How long a test session in the browser may run, in seconds.
+    runtime_test_session_seconds: int = 600
+    #: The longest a call on the built-in engine may run when nothing more
+    #: specific is set, in seconds. A ceiling against a call that never ends.
+    runtime_max_call_seconds: int = 1800
+
     # ----------------------------------------------------------------- email
     smtp_host: str = ""
     smtp_port: int = 587
@@ -256,6 +283,17 @@ class Settings(BaseSettings):
     @property
     def elevenlabs_configured(self) -> bool:
         return bool(self.elevenlabs_api_key.get_secret_value())
+
+    @property
+    def platform_voice_configured(self) -> bool:
+        """The platform's own engine can run calls: media server reachable and
+        workers able to authenticate back to this API."""
+        return bool(
+            self.livekit_url
+            and self.livekit_api_key
+            and self.livekit_api_secret.get_secret_value()
+            and self.runtime_shared_secret.get_secret_value()
+        )
 
     @property
     def email_configured(self) -> bool:

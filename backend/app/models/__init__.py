@@ -27,6 +27,8 @@ from app.models.enums import (
     WebhookEvent,
     Provider,
     ReputationEventType,
+    RuntimeSessionKind,
+    RuntimeSessionState,
     Role,
     SupervisorMode,
     SupervisorSessionStatus,
@@ -38,6 +40,7 @@ from app.models.enums import (
     TransferType,
     UserDevice,
 )
+from app.models.runtime import RuntimeSession
 from app.models.telephony import (
     CallTransferLog,
     CarrierTrunk,
@@ -88,6 +91,8 @@ __all__ = [
     "Queue",
     "CallTransferLog",
     "SupervisorSession",
+    # voice runtime
+    "RuntimeSession",
     # billing
     "Wallet",
     "Transaction",
@@ -107,6 +112,8 @@ __all__ = [
     "WebhookEvent",
     "Provider",
     "ReputationEventType",
+    "RuntimeSessionKind",
+    "RuntimeSessionState",
     "Role",
     "SupervisorMode",
     "SupervisorSessionStatus",

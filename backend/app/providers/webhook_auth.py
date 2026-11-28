@@ -236,3 +236,48 @@ def verify_vapi(*, signature: Optional[str], body: bytes, secret: str) -> None:
         raise _reject("vapi", "missing_signature")
     if not hmac.compare_digest(secret, signature.strip()):
         raise _reject("vapi", "secret_mismatch")
+
+
+#: How far a runtime request's timestamp may drift from our clock. Bounds the
+#: window in which a captured request could be replayed.
+RUNTIME_SIGNATURE_TOLERANCE_SECONDS = 300
+
+
+def runtime_signature(*, secret: str, timestamp: str, method: str, path: str, body: bytes) -> str:
+    """The signature an agent worker sends, bound to the request it signs.
+
+    Method and path are inside the signed message, so a signature for one
+    session's events cannot be replayed against another session's
+    configuration; the timestamp bounds replay of the same request.
+    """
+    message = f"{timestamp}.{method.upper()}.{path}.".encode("utf-8") + body
+    return "v1=" + hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
+
+
+def verify_runtime(
+    *,
+    signature: Optional[str],
+    timestamp: Optional[str],
+    method: str,
+    path: str,
+    body: bytes,
+    now: Optional[float] = None,
+) -> None:
+    """Validate a request from one of the platform's own agent workers."""
+    import time
+
+    secret = settings.runtime_shared_secret.get_secret_value()
+    if not secret:
+        raise _reject("runtime", "no_secret_configured")
+    if not signature or not timestamp:
+        raise _reject("runtime", "missing_signature")
+    try:
+        sent_at = int(timestamp)
+    except ValueError:
+        raise _reject("runtime", "bad_timestamp")
+    current = time.time() if now is None else now
+    if abs(current - sent_at) > RUNTIME_SIGNATURE_TOLERANCE_SECONDS:
+        raise _reject("runtime", "stale_timestamp")
+    expected = runtime_signature(secret=secret, timestamp=timestamp, method=method, path=path, body=body)
+    if not hmac.compare_digest(expected, signature.strip()):
+        raise _reject("runtime", "signature_mismatch")

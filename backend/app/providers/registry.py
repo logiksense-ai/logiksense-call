@@ -31,6 +31,7 @@ from app.models.enums import Provider
 from app.models.tenancy import TenantSettings
 from app.providers.base import NumberProvider, ProviderCredentials, VoiceProvider
 from app.providers.crazytel import CrazytelProvider
+from app.providers.platform import PlatformVoiceEngine
 from app.providers.signalwire import SignalWireProvider
 from app.providers.telnyx import TelnyxProvider
 from app.providers.twilio import TwilioProvider
@@ -43,6 +44,7 @@ logger = logging.getLogger(__name__)
 #: engine speak a cloned voice?" — are answered from the class, so asking does
 #: not fail for an engine whose key has not been entered yet.
 VOICE_ENGINES = {
+    Provider.PLATFORM: PlatformVoiceEngine,
     Provider.VAPI: VapiProvider,
     Provider.SIGNALWIRE: SignalWireProvider,
 }
@@ -102,13 +104,14 @@ def tenant_credentials(db: Session, tenant_id: int, provider: Provider) -> Provi
 
 def get_voice_provider(db: Session, tenant_id: int, provider: Provider) -> VoiceProvider:
     """A provider that can place AI calls for this tenant."""
+    if provider is Provider.PLATFORM:
+        return PlatformVoiceEngine(db, tenant_id)
     if provider is Provider.VAPI:
         return VapiProvider(tenant_credentials(db, tenant_id, Provider.VAPI))
     if provider is Provider.SIGNALWIRE:
         return SignalWireProvider(platform_credentials(Provider.SIGNALWIRE))
     raise ProviderNotConfiguredError(
-        f"{provider.value} cannot place AI calls. Choose Vapi or SignalWire "
-        "as the voice engine.",
+        f"{provider.value} cannot place AI calls. Choose a voice engine that can.",
         provider=provider.value,
     )
 
@@ -180,7 +183,10 @@ def configured_number_providers(db: Session, tenant_id: int) -> list[Provider]:
 
 
 def configured_voice_providers(db: Session, tenant_id: int) -> list[Provider]:
+    """Engines this organisation can dial with, the platform's own first."""
     available = []
+    if settings.platform_voice_configured:
+        available.append(Provider.PLATFORM)
     credentials = tenant_credentials(db, tenant_id, Provider.VAPI)
     if credentials.api_key:
         available.append(Provider.VAPI)

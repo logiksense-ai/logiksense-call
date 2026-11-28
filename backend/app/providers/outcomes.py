@@ -77,6 +77,18 @@ _EXACT: dict[str, Classification] = {
     "worker-shutdown": PROVIDER_FAULT,
     "db-error": PROVIDER_FAULT,
     "unknown-error": PROVIDER_FAULT,
+    # --- The platform's own voice engine (agent-runtime) -------------------
+    "contact-hung-up": ANSWERED,
+    "agent-ended-call": ANSWERED,
+    "handed-off": ANSWERED,
+    "max-duration-reached": CONNECTED,
+    "silence-timeout": CONNECTED,
+    "declined": REJECTED,
+    "invalid-number": INVALID,
+    "runtime-unavailable": PROVIDER_FAULT,
+    "runtime-lost": PROVIDER_FAULT,
+    "runtime-error": PROVIDER_FAULT,
+    "dial-failed": PROVIDER_FAULT,
     # --- The platform's own reasons for a human call's agent leg ------------
     "agent-no-answer": AGENT_NO_ANSWER,
     "agent-declined": AGENT_DECLINED,

@@ -45,6 +45,10 @@ class Provider(StrEnum):
     #: Australian carrier. Numbers and SIP transport only — it has no
     #: call-origination API, so it is never a voice engine.
     CRAZYTEL = "crazytel"
+    #: The platform's own voice runtime (``agent-runtime/``): our workers run
+    #: the conversation and carriers only carry audio. Shown to customers
+    #: under the product's name, never as a third party.
+    PLATFORM = "platform"
 
 
 class NumberAssignment(StrEnum):
@@ -320,3 +324,30 @@ class SuppressionReason(StrEnum):
     COMPLAINT = "complaint"
     INVALID = "invalid"
     MANUAL = "manual"
+
+
+class RuntimeSessionKind(StrEnum):
+    """Why the platform's own engine is running a conversation."""
+
+    OUTBOUND = "outbound"
+    INBOUND = "inbound"
+    #: Someone in the portal talking to an agent from their browser. No
+    #: carrier, no call row, no charge to the wallet.
+    TEST = "test"
+
+
+class RuntimeSessionState(StrEnum):
+    """Lifecycle of a session on the platform's own engine.
+
+    ``PENDING`` until a worker fetches its configuration, ``ACTIVE`` while it
+    runs, then exactly one of the terminal states.
+    """
+
+    PENDING = "pending"
+    ACTIVE = "active"
+    ENDED = "ended"
+    FAILED = "failed"
+
+    @property
+    def is_terminal(self) -> bool:
+        return self in (RuntimeSessionState.ENDED, RuntimeSessionState.FAILED)

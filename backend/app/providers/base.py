@@ -151,6 +151,9 @@ class OutboundCallRequest:
     #: (Vapi's phoneNumberId) rather than accepting an E.164 caller ID.
     from_number_id: Optional[str] = None
     max_duration_seconds: Optional[int] = None
+    #: Our call row. An engine that keeps its own session record (the
+    #: platform's runtime) links it here; carriers' engines ignore it.
+    call_id: Optional[int] = None
 
 
 @dataclass(frozen=True)

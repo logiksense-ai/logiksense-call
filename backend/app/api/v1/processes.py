@@ -11,11 +11,21 @@ import logging
 from fastapi import APIRouter, status
 from sqlalchemy import select
 
+from datetime import datetime, timedelta, timezone
+
+from app.core.config import settings
 from app.core.deps import Scope, SupervisorScope
+from app.core.ratelimit import TEST_SESSION_PER_USER, limiter
 from app.models.calling import CallProcess
+from app.providers import livekit_server
 from app.schemas.common import Acknowledged
 from app.schemas.models import CallProcessIn, CallProcessOut, ProcessVariableOut
-from app.services import carriers as carrier_service, processes as process_service
+from app.schemas.runtime import TestSessionOut, TestSessionResultOut
+from app.services import (
+    carriers as carrier_service,
+    processes as process_service,
+    runtime_sessions,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +86,50 @@ async def sync_process(process_id: int, scope: SupervisorScope) -> CallProcessOu
     process = process_service.get(scope.db, scope.tenant_id, process_id)
     await _sync_and_repoint(scope, process)
     return await process_service.to_out(scope.db, process, check_drift=True)
+
+
+@router.post(
+    "/{process_id}/test-session", response_model=TestSessionOut, status_code=status.HTTP_201_CREATED
+)
+def start_test_session(process_id: int, scope: SupervisorScope) -> TestSessionOut:
+    """Talk to this agent from the browser, exactly as a caller would hear it.
+
+    Returns a short-lived token for one room; the agent is dispatched when the
+    browser connects, so an abandoned test costs nothing.
+    """
+    limiter.check("test_session", str(scope.user_id), TEST_SESSION_PER_USER)
+    process = process_service.get(scope.db, scope.tenant_id, process_id)
+    session = runtime_sessions.open_test(scope.db, process=process, user=scope.user)
+    lifetime = settings.runtime_test_session_seconds
+    token = livekit_server.participant_token(
+        reference=session.reference,
+        identity=f"tester-{scope.user_id}",
+        name=scope.user.display_name,
+        # The token outlives the session cap slightly so the person is not
+        # disconnected before the agent closes the conversation itself.
+        ttl_seconds=lifetime + 60,
+    )
+    logger.info(
+        "test_session_started tenant_id=%s process_id=%s reference=%s",
+        scope.tenant_id, process.id, session.reference,
+    )
+    return TestSessionOut(
+        reference=session.reference,
+        server_url=livekit_server.public_url(),
+        token=token,
+        expires_at=datetime.now(timezone.utc) + timedelta(seconds=lifetime),
+        max_duration_seconds=lifetime,
+    )
+
+
+@router.get("/{process_id}/test-session/{reference}", response_model=TestSessionResultOut)
+def get_test_session(process_id: int, reference: str, scope: SupervisorScope) -> TestSessionResultOut:
+    """How a browser test went: its state, transcript, and why it ended."""
+    return TestSessionResultOut(
+        **runtime_sessions.test_result(
+            scope.db, tenant_id=scope.tenant_id, process_id=process_id, reference=reference
+        )
+    )
 
 
 @router.delete("/{process_id}", response_model=Acknowledged)

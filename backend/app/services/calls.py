@@ -190,6 +190,7 @@ async def place_call(
         report_callback_url=callback_url(f"/api/v1/webhooks/{call.provider.value}/report"),
         from_number_id=from_number_id_override,
         max_duration_seconds=max_duration_seconds,
+        call_id=call.id,
     )
 
     try:

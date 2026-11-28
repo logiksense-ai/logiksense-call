@@ -15,6 +15,13 @@ describe('parseTranscript', () => {
     ]);
   });
 
+  it('reads the built-in engine speakers', () => {
+    expect(parseTranscript('Agent: Hi Mia\nContact: Friday works')).toEqual([
+      { role: 'agent', text: 'Hi Mia' },
+      { role: 'contact', text: 'Friday works' },
+    ]);
+  });
+
   it('keeps a wrapped line with the turn above it', () => {
     expect(parseTranscript('AI: First line\nsecond line\nUser: ok')).toEqual([
       { role: 'agent', text: 'First line\nsecond line' },

@@ -15,6 +15,7 @@
     "@twilio/voice-sdk": "^2.18.3",
     "clsx": "^2.1.1",
     "libphonenumber-js": "^1.13.13",
+    "livekit-client": "2.23.0",
     "lucide-react": "^1.25.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",

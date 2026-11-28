@@ -3,7 +3,8 @@
  *
  * Voice engines deliver transcripts as text, one "Speaker: words" line per
  * turn. Vapi writes "AI" / "User"; the platform's own fallback (built from
- * provider messages) and SignalWire write "Assistant" / "Caller". A long turn
+ * provider messages) and SignalWire write "Assistant" / "Caller"; the built-in
+ * engine writes "Agent" / "Contact". A long turn
  * may wrap onto lines with no speaker, which belong to the turn above.
  *
  * Anything that does not read as turns comes back as `null`, and the caller
@@ -12,7 +13,7 @@
  */
 
 const AGENT_SPEAKERS = new Set(['ai', 'assistant', 'bot', 'agent']);
-const CONTACT_SPEAKERS = new Set(['user', 'caller', 'customer', 'human']);
+const CONTACT_SPEAKERS = new Set(['user', 'caller', 'customer', 'human', 'contact']);
 const TURN = /^\s*([A-Za-z]+)\s*:\s?(.*)$/;
 
 /** @returns {{ role: 'agent' | 'contact', text: string }[] | null} */

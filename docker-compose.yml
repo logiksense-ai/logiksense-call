@@ -1,9 +1,13 @@
-# Local and single-host deployment. Five services, one network:
+# Local and single-host deployment. One network:
 #   postgres, redis  — state and shared rate limits
 #   migrate          — runs the schema forward once, then exits
 #   api              — HTTP only (the worker is switched off here)
 #   worker           — dialling, reconciliation, rotation, webhook delivery
 #   web              — the built client, proxying /api to the API
+#   livekit          — media server for the built-in voice engine
+#   livekit-sip      — SIP gateway: carrier trunks in and out of livekit
+#   agent            — voice agent workers (agent-runtime/); scale with
+#                      `docker compose up --scale agent=N`
 #
 # Configuration comes from backend/.env (copy backend/.env.example). The few
 # values that must point at other containers are overridden below.
@@ -14,6 +18,10 @@ x-backend: &backend
   environment:
     DATABASE_URL: postgresql://${POSTGRES_USER:-outcalling}:${POSTGRES_PASSWORD:-outcalling}@postgres:5432/${POSTGRES_DB:-outcalling}
     REDIS_URL: redis://redis:6379/0
+    LIVEKIT_URL: http://livekit:7880
+    LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+    LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+    RUNTIME_SHARED_SECRET: ${RUNTIME_SHARED_SECRET:-}
   restart: unless-stopped
 
 services:
@@ -55,6 +63,11 @@ services:
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-outcalling}:${POSTGRES_PASSWORD:-outcalling}@postgres:5432/${POSTGRES_DB:-outcalling}
       REDIS_URL: redis://redis:6379/0
+      LIVEKIT_URL: http://livekit:7880
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+      RUNTIME_SHARED_SECRET: ${RUNTIME_SHARED_SECRET:-}
+      LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:-ws://localhost:7880}
       # The worker is its own service; an API replica must not also dial.
       DIALER_ENABLED: "false"
     ports:
@@ -71,6 +84,10 @@ services:
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-outcalling}:${POSTGRES_PASSWORD:-outcalling}@postgres:5432/${POSTGRES_DB:-outcalling}
       REDIS_URL: redis://redis:6379/0
+      LIVEKIT_URL: http://livekit:7880
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
+      RUNTIME_SHARED_SECRET: ${RUNTIME_SHARED_SECRET:-}
       DIALER_ENABLED: "true"
     depends_on:
       migrate:
@@ -83,6 +100,86 @@ services:
     ports:
       - "${WEB_PORT:-8080}:8080"
     depends_on:
+      - api
+    restart: unless-stopped
+
+  # ------------------------------------------------- built-in voice engine
+  # The media-server key pair and the runtime secret are set once, in the
+  # .env next to this file, and handed to every service that needs them, so
+  # the API, the media server and the workers cannot disagree.
+  livekit:
+    image: livekit/livekit-server:v1.13.11
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:?set LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET:?set LIVEKIT_API_SECRET}"
+      # Inline rather than a mounted file: nothing secret is in it, and it
+      # needs no host path (Docker Desktop cannot mount from every folder).
+      LIVEKIT_CONFIG: |
+        port: 7880
+        log_level: info
+        rtc:
+          tcp_port: 7881
+          # All media over one UDP port: one firewall rule, one port to
+          # publish, nothing inside the OS's ephemeral range to collide with.
+          udp_port: 7882
+          # Local: browsers reach the server on this machine. In the cloud
+          # set LIVEKIT_USE_EXTERNAL_IP=true and leave the node IP empty.
+          use_external_ip: ${LIVEKIT_USE_EXTERNAL_IP:-false}
+          node_ip: ${LIVEKIT_NODE_IP:-127.0.0.1}
+        redis:
+          # Shared with the SIP gateway; its own database number so it never
+          # collides with the API's rate-limit keys.
+          address: redis:6379
+          db: 1
+        room:
+          # A browser test's room comes into being when its token is first
+          # used, so an abandoned test costs nothing. Only tokens the control
+          # plane mints can do this, and each names exactly one room.
+          auto_create: true
+          empty_timeout: 60
+          departure_timeout: 10
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "7882:7882/udp"
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  livekit-sip:
+    image: livekit/sip:v1.23.0
+    environment:
+      SIP_CONFIG_BODY: |
+        api_key: ${LIVEKIT_API_KEY}
+        api_secret: ${LIVEKIT_API_SECRET}
+        ws_url: ws://livekit:7880
+        redis:
+          address: redis:6379
+          db: 1
+        sip_port: 5060
+        rtp_port: 10000-10100
+        use_external_ip: ${SIP_USE_EXTERNAL_IP:-false}
+        logging:
+          level: info
+    ports:
+      - "5060:5060/udp"
+      - "5060:5060/tcp"
+      - "10000-10100:10000-10100/udp"
+    depends_on:
+      - livekit
+    restart: unless-stopped
+
+  agent:
+    build: ./agent-runtime
+    env_file: agent-runtime/.env
+    environment:
+      LIVEKIT_URL: ws://livekit:7880
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
+      RUNTIME_SHARED_SECRET: ${RUNTIME_SHARED_SECRET:?set RUNTIME_SHARED_SECRET}
+      CONTROL_PLANE_URL: http://api:8000
+    depends_on:
+      - livekit
       - api
     restart: unless-stopped
 

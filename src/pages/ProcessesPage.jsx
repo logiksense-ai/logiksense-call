@@ -1,5 +1,5 @@
-import React, { useRef, useState } from 'react';
-import { Plus, RefreshCw, Trash2, Workflow } from 'lucide-react';
+import React, { Suspense, lazy, useRef, useState } from 'react';
+import { AudioLines, Plus, RefreshCw, Trash2, Workflow } from 'lucide-react';
 import { processes as processesApi, settings as settingsApi } from '../api/endpoints';
 import { useAuth } from '../auth/AuthProvider';
 import { useMutation, useQuery } from '../hooks/useApi';
@@ -23,6 +23,9 @@ import {
 } from '../components/ui';
 import { CAPTURE_FIELD_TYPE_LABELS, VAPI_SYNC_LABELS, VAPI_SYNC_TONES, labelFor } from '../lib/format';
 import { strictestEngine } from '../lib/engines';
+
+// Loaded on first use: the media client is large, and most visits never test.
+const TestCallDialog = lazy(() => import('../components/agents/TestCallDialog'));
 
 /**
  * Call processes.
@@ -58,6 +61,7 @@ export default function ProcessesPage() {
   const canEdit = hasRole('supervisor');
   const list = useQuery(({ signal }) => processesApi.list({ signal }));
   const [editing, setEditing] = useState(null);
+  const [testing, setTesting] = useState(null);
 
   const rows = list.data || [];
 
@@ -147,9 +151,16 @@ export default function ProcessesPage() {
                 header: '',
                 align: 'right',
                 render: (item) => (
-                  <Button variant="ghost" size="sm" onClick={() => setEditing(item)}>
-                    {canEdit ? 'Edit' : 'View'}
-                  </Button>
+                  <div className="flex justify-end gap-1">
+                    {canEdit && (
+                      <Button variant="outline" size="sm" onClick={() => setTesting(item)}>
+                        <AudioLines aria-hidden /> Test
+                      </Button>
+                    )}
+                    <Button variant="ghost" size="sm" onClick={() => setEditing(item)}>
+                      {canEdit ? 'Edit' : 'View'}
+                    </Button>
+                  </div>
                 ),
               },
             ]}
@@ -165,6 +176,12 @@ export default function ProcessesPage() {
           onClose={() => setEditing(null)}
           onSaved={() => list.refetch()}
         />
+      )}
+
+      {testing && (
+        <Suspense fallback={null}>
+          <TestCallDialog process={testing} onClose={() => setTesting(null)} />
+        </Suspense>
       )}
     </>
   );

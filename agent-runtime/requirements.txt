@@ -1,0 +1,9 @@
+# Pinned exactly: every worker in a fleet must run the same code.
+livekit-agents==1.9.0
+livekit-plugins-deepgram==1.9.0
+livekit-plugins-cartesia==1.9.0
+livekit-plugins-elevenlabs==1.9.0
+livekit-plugins-openai==1.9.0
+livekit-plugins-anthropic==1.9.0
+livekit-plugins-silero==1.9.0
+livekit-plugins-turn-detector==1.9.0

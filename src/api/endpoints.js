@@ -182,6 +182,8 @@ export const processes = {
   update: (id, payload) => api.put(`/processes/${id}`, payload),
   sync: (id) => api.post(`/processes/${id}/sync`),
   remove: (id) => api.delete(`/processes/${id}`),
+  startTest: (id) => api.post(`/processes/${id}/test-session`),
+  testResult: (id, reference) => api.get(`/processes/${id}/test-session/${reference}`),
 };
 
 export const telephony = {

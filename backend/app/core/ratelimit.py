@@ -52,6 +52,8 @@ TOKEN_REFRESH_PER_IP = Limit(requests=60, window_seconds=300)
 # Money-spending surfaces, per tenant.
 DIAL_PER_TENANT = Limit(requests=120, window_seconds=60)
 NUMBER_PURCHASE_PER_TENANT = Limit(requests=10, window_seconds=3600)
+#: Browser test conversations each run real speech and model usage.
+TEST_SESSION_PER_USER = Limit(requests=30, window_seconds=3600)
 
 # General API ceiling, per authenticated tenant.
 API_PER_TENANT = Limit(requests=1200, window_seconds=60)
