@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import ValidationError
 from app.core.errors import PermissionDeniedError
+from app.core.places import zone_from_place
 from app.core.phone import normalise_phone
 from app.models.calling import Call
 from app.models.crm import Customer, CustomerNote, Suppression
@@ -57,7 +58,7 @@ COLUMN_ALIASES: dict[str, tuple[str, ...]] = {
     "phone": ("phone", "phonenumber", "phone number", "mobile", "mobilenumber", "cell", "telephone"),
     "email": ("email", "emailaddress", "email address"),
     "address": ("address", "streetaddress", "street address"),
-    "timezone": ("timezone", "time zone", "tz"),
+    "timezone": ("timezone", "time zone", "tz", "state"),
     "country": ("country", "countrycode", "country code", "region"),
 }
 
@@ -306,6 +307,21 @@ def import_rows(
                 )
             )
 
+        place = _value(row, mapping, "timezone")
+        home_zone = zone_from_place(place)
+        if place and home_zone is None:
+            report.problems.append(
+                RowResult(
+                    row_number=index,
+                    external_id=external_id,
+                    status="imported",
+                    error=(
+                        f"Time zone or state \"{place[:64]}\" was not recognised, so this "
+                        "contact is called only in hours lawful everywhere their number could be."
+                    ),
+                )
+            )
+
         existing = db.execute(
             select(Customer).where(
                 Customer.tenant_id == tenant_id, Customer.external_id == external_id
@@ -325,7 +341,7 @@ def import_rows(
                     phone_type=parsed.number_type,
                     email=_value(row, mapping, "email")[:255] or None,
                     address=_value(row, mapping, "address") or None,
-                    timezone=_value(row, mapping, "timezone") or None,
+                    timezone=home_zone,
                     attributes=extra_details(row, mapping) or None,
                     source=source,
                     status="new",
@@ -341,7 +357,7 @@ def import_rows(
             existing.phone_type = parsed.number_type
             existing.email = _value(row, mapping, "email")[:255] or existing.email
             existing.address = _value(row, mapping, "address") or existing.address
-            existing.timezone = _value(row, mapping, "timezone") or existing.timezone
+            existing.timezone = home_zone or existing.timezone
             if extras := extra_details(row, mapping):
                 existing.attributes = {**(existing.attributes or {}), **extras}
             report.updated += 1
@@ -557,8 +573,8 @@ def suppress(
 ) -> Suppression:
     """Add a number to the do-not-call list.
 
-    Normalised first, so a number added as ``0406 511 984`` also blocks
-    ``+61406511984``. A suppression that does not match the stored form is not
+    Normalised first, so a number added as ``0491 570 156`` also blocks
+    ``+61491570156``. A suppression that does not match the stored form is not
     a suppression.
     """
     parsed = normalise_phone(phone, default_region_for_tenant(db, tenant_id))

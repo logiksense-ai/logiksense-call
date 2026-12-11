@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import tempfile
+from datetime import datetime as _datetime, timezone as _timezone
 from pathlib import Path
 
 from cryptography.fernet import Fernet
@@ -195,3 +196,18 @@ def api_db(api):
 
 
 
+
+
+# The calling-hours law makes whether a campaign dials depend on the clock.
+# Tests that expect a call to go out pin the dialer to a moment the law allows
+# in every Australian zone: Wednesday 16 September 2026, 15:00 in Sydney,
+# 13:00 in Perth and 11:30 on the Cocos Islands.
+LAWFUL_NOW = _datetime(2026, 9, 16, 5, 0, tzinfo=_timezone.utc)
+
+
+@pytest.fixture
+def lawful_now(monkeypatch):
+    from app.services import dialer
+
+    monkeypatch.setattr(dialer, "utcnow", lambda: LAWFUL_NOW)
+    return LAWFUL_NOW

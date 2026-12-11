@@ -89,15 +89,15 @@ def test_dangerous_schemes_credentials_and_ports_are_refused(url, allow_example)
 # =================================================== SEC-03: TwiML injection
 def test_dial_rejects_an_injected_destination():
     """The exact attack: a `To` that closes the element and adds a verb."""
-    attack = "+61400000000</Number></Dial><Dial><Number>+1900PREMIUM"
+    attack = "+61491571266</Number></Dial><Dial><Number>+1900PREMIUM"
     with pytest.raises(ValidationError):
-        VoiceResponse().dial_number(attack, caller_id="+61345178340")
+        VoiceResponse().dial_number(attack, caller_id="+61355508340")
 
 
 def test_dial_rejects_an_injected_caller_id():
     with pytest.raises(ValidationError):
         VoiceResponse().dial_number(
-            "+61406511984", caller_id='+61345178340" record="true'
+            "+61491570156", caller_id='+61355508340" record="true'
         )
 
 
@@ -117,12 +117,12 @@ def test_valid_document_is_well_formed_and_contains_the_number():
     xml = (
         VoiceResponse()
         .say("Connecting your call.")
-        .dial_number("+61406511984", caller_id="+61345178340")
+        .dial_number("+61491570156", caller_id="+61355508340")
         .to_xml()
     )
     assert xml.startswith('<?xml version="1.0" encoding="UTF-8"?><Response>')
-    assert "<Number>+61406511984</Number>" in xml
-    assert 'callerId="+61345178340"' in xml
+    assert "<Number>+61491570156</Number>" in xml
+    assert 'callerId="+61355508340"' in xml
 
     from xml.etree import ElementTree
 
@@ -148,8 +148,8 @@ def test_conference_supports_real_supervision_modes():
 def test_callback_urls_must_be_https():
     with pytest.raises(ValidationError):
         VoiceResponse().dial_number(
-            "+61406511984",
-            caller_id="+61345178340",
+            "+61491570156",
+            caller_id="+61355508340",
             status_callback="http://example.com/hook",
         )
 
@@ -188,7 +188,7 @@ def test_valid_twilio_signature_is_accepted(monkeypatch):
 
     monkeypatch.setattr(settings, "twilio_auth_token", SecretStr("test-auth-token"))
     url = "https://api.example.com/api/v1/webhooks/twilio/voice"
-    params = {"To": "+61406511984", "From": "client:agent@example.com"}
+    params = {"To": "+61491570156", "From": "client:agent@example.com"}
 
     webhook_auth.verify_twilio(
         url=url,
@@ -202,7 +202,7 @@ def test_forged_and_missing_twilio_signatures_are_refused(monkeypatch):
 
     monkeypatch.setattr(settings, "twilio_auth_token", SecretStr("test-auth-token"))
     url = "https://api.example.com/hook"
-    params = {"To": "+61406511984"}
+    params = {"To": "+61491570156"}
 
     with pytest.raises(AuthenticationError):
         webhook_auth.verify_twilio(url=url, form_params=params, signature="forged")
@@ -216,7 +216,7 @@ def test_tampered_parameters_invalidate_the_signature(monkeypatch):
 
     monkeypatch.setattr(settings, "twilio_auth_token", SecretStr("test-auth-token"))
     url = "https://api.example.com/hook"
-    original = {"To": "+61406511984"}
+    original = {"To": "+61491570156"}
     signature = _twilio_signature("test-auth-token", url, original)
 
     with pytest.raises(AuthenticationError):
@@ -288,18 +288,18 @@ def test_signalwire_json_signature_accepts_prefixed_form(monkeypatch):
 
 # ================================================== PII in logs (ops hygiene)
 def test_phone_numbers_are_masked_not_logged_whole():
-    masked = mask_phone("+61406511984")
+    masked = mask_phone("+61491570156")
     assert masked.startswith("+614")
-    assert masked.endswith("984")
-    assert "406511" not in masked
+    assert masked.endswith("156")
+    assert "491570" not in masked
 
 
 def test_scrub_removes_personal_data_from_free_text():
     scrubbed = scrub_text(
-        "Calling marcus.vance@example.com on +61406511984 with Bearer sk-live-abc123def456"
+        "Calling marcus.vance@example.com on +61491570156 with Bearer sk-live-abc123def456"
     )
     assert "marcus.vance@example.com" not in scrubbed
-    assert "+61406511984" not in scrubbed
+    assert "+61491570156" not in scrubbed
     assert "sk-live-abc123def456" not in scrubbed
     assert "example.com" in scrubbed, "domain is kept: it is operationally useful"
 

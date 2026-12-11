@@ -32,7 +32,7 @@ from app.services import carriers as carrier_service
 REGISTRATION = NumberRegistration(address_id="addr-1", person_id="person-1")
 
 AVAILABLE = {
-    "did_number": "61283193000",
+    "did_number": "61255503000",
     "country": "AU",
     "number_type": "geographic",
     "state": "NSW",
@@ -42,7 +42,7 @@ AVAILABLE = {
     "max_channels": 10,
 }
 MOBILE = {
-    "did_number": "61480032000",
+    "did_number": "61491570737",
     "country": "AU",
     "number_type": "mobile",
     "state": None,
@@ -93,7 +93,7 @@ async def test_inventory_is_searched_by_state_and_type_not_area_code():
         "city": "Sydney",
         "number_type": "geographic",
     }
-    assert found[0].phone_number == "+61283193000"
+    assert found[0].phone_number == "+61255503000"
     assert found[0].region == "NSW"
     assert found[0].monthly_cost == 4.95
     # Carrier facts survive rather than being flattened away: an AU mobile is
@@ -139,7 +139,7 @@ async def test_a_purchase_without_registration_is_refused_before_money_moves():
     carrier = FakeCarrier({})
 
     with pytest.raises(ValidationError, match="registered service address"):
-        await carrier.purchase_number("+61283193000")
+        await carrier.purchase_number("+61255503000")
     assert carrier.calls == [], "nothing should reach the carrier"
 
 
@@ -152,7 +152,7 @@ async def test_a_purchase_sends_the_registration_and_parks_the_number():
         }
     )
 
-    bought = await carrier.purchase_number("+61283193000", registration=REGISTRATION)
+    bought = await carrier.purchase_number("+61255503000", registration=REGISTRATION)
 
     body = carrier.calls[0][2]["json"]
     assert body["address_id"] == "addr-1"
@@ -161,8 +161,8 @@ async def test_a_purchase_sends_the_registration_and_parks_the_number():
     # into nothing is worse than one plainly not yet in service.
     assert body["primary_route"] == "congestion"
     # Recorded from what the carrier says it owns, not from what we asked for.
-    assert bought.phone_number == "+61283193000"
-    assert bought.provider_sid == "61283193000"
+    assert bought.phone_number == "+61255503000"
+    assert bought.provider_sid == "61255503000"
 
 
 @pytest.mark.asyncio
@@ -175,7 +175,7 @@ async def test_a_purchase_the_carrier_does_not_then_list_is_reported_not_assumed
     )
 
     with pytest.raises(ProviderError, match="does not list the number as owned"):
-        await carrier.purchase_number("+61283193000", registration=REGISTRATION)
+        await carrier.purchase_number("+61255503000", registration=REGISTRATION)
 
 
 # ============================================================== attestation
@@ -184,7 +184,7 @@ async def test_attestation_is_none_rather_than_invented():
     """Australia does not run STIR/SHAKEN the way North America does. None is
     the honest answer; the platform then records it as unknown."""
     carrier = FakeCarrier({})
-    assert await carrier.fetch_attestation("+61283193000") is None
+    assert await carrier.fetch_attestation("+61255503000") is None
 
 
 # ================================================================== trunks
@@ -206,7 +206,7 @@ async def test_a_caller_id_the_carrier_declines_says_where_to_verify_it():
 
     with pytest.raises(ValidationError, match="Crazytel portal"):
         await carrier.create_trunk(
-            caller_id_number="+61406511984", description="test", password="Abcdef123456"
+            caller_id_number="+61491570156", description="test", password="Abcdef123456"
         )
     # No request was spent asking for the verified list first.
     assert [path for _, path, _ in carrier.calls] == ["/v1/sip-trunks/"]
@@ -221,13 +221,13 @@ async def test_a_bought_number_creates_a_trunk_without_a_verified_list_check():
                 "username": "CT123456",
                 "sip_domain": "sip.crazytel.net",
                 "enabled": True,
-                "caller_id_number": "61283193000",
+                "caller_id_number": "61255503000",
             },
         }
     )
 
     trunk = await carrier.create_trunk(
-        caller_id_number="+61283193000", description="Platform", password="Abcdef123456"
+        caller_id_number="+61255503000", description="Platform", password="Abcdef123456"
     )
 
     assert trunk.trunk_id == "trunk-uuid"
@@ -261,8 +261,8 @@ def world(db, tenant_factory, user_factory):
     number = PhoneNumber(
         tenant_id=tenant.id,
         provider=Provider.CRAZYTEL,
-        provider_sid="61283193000",
-        phone_number="+61283193000",
+        provider_sid="61255503000",
+        phone_number="+61255503000",
         country="AU",
         status=NumberStatus.ACTIVE,
     )
@@ -360,7 +360,7 @@ async def test_a_bought_number_becomes_dialable(db, world, bridge):
     assert result.trunk_created is True
     assert number.voice_engine_number_id == "vapi-number-1"
     assert number.trunk_id == result.trunk.id
-    assert voice.registered_numbers == [("+61283193000", "vapi-credential-1")]
+    assert voice.registered_numbers == [("+61255503000", "vapi-credential-1")]
 
 
 @pytest.mark.asyncio
@@ -387,8 +387,8 @@ async def test_a_second_number_reuses_the_one_trunk(db, world, bridge):
     second = PhoneNumber(
         tenant_id=world["tenant"].id,
         provider=Provider.CRAZYTEL,
-        provider_sid="61283193001",
-        phone_number="+61283193001",
+        provider_sid="61255503001",
+        phone_number="+61255503001",
         country="AU",
         status=NumberStatus.ACTIVE,
     )
@@ -463,8 +463,8 @@ async def test_a_rotation_replacement_is_registered_and_bridged(db, world, bridg
         async def search_numbers(self, query):
             return [
                 AvailableNumber(
-                    phone_number="+61283193099",
-                    friendly_name="+61283193099",
+                    phone_number="+61255503099",
+                    friendly_name="+61255503099",
                     country="AU",
                     region=query.state,
                 )
@@ -473,7 +473,7 @@ async def test_a_rotation_replacement_is_registered_and_bridged(db, world, bridg
         async def purchase_number(self, phone_number, *, voice_url=None, registration=None):
             seen["registration"] = registration
             return PurchasedNumber(
-                phone_number=phone_number, provider_sid="61283193099", country="AU"
+                phone_number=phone_number, provider_sid="61255503099", country="AU"
             )
 
     monkeypatch.setattr(
@@ -552,7 +552,7 @@ async def test_one_unreadable_number_does_not_empty_the_search(caplog):
 
     found = await carrier.search_numbers(NumberSearch(country="AU", state="NSW"))
 
-    assert [item.phone_number for item in found] == ["+61283193000"]
+    assert [item.phone_number for item in found] == ["+61255503000"]
     assert "crazytel_number_unreadable" in caplog.text
 
 
@@ -606,20 +606,20 @@ async def test_inbound_is_routed_to_the_trunk_specific_vapi_host_in_the_carriers
     from app.providers.base import SipDestination
     from app.providers.vapi import VapiProvider
 
-    destination = VapiProvider.inbound_sip_destination("0ba79cc6-cred", "+61370369710")
-    assert destination == SipDestination(user="+61370369710", host="0ba79cc6-cred.sip.vapi.ai", port=5060)
+    destination = VapiProvider.inbound_sip_destination("0ba79cc6-cred", "+61370109710")
+    assert destination == SipDestination(user="+61370109710", host="0ba79cc6-cred.sip.vapi.ai", port=5060)
 
     sent = {}
     carrier = FakeCarrier({("PATCH", "/v1/phone-numbers"): lambda **kw: sent.update(kw) or {}})
-    await carrier.route_to_uri("+61370369710", destination=destination)
+    await carrier.route_to_uri("+61370109710", destination=destination)
     assert sent["json"] == {
-        "did_number": "61370369710",
+        "did_number": "61370109710",
         "primary_route": "uri",
-        "primary_destination": "+61370369710@0ba79cc6-cred.sip.vapi.ai:5060",
+        "primary_destination": "+61370109710@0ba79cc6-cred.sip.vapi.ai:5060",
     }
 
     with pytest.raises(ValidationError):
-        await carrier.route_to_uri("+61370369710", destination=SipDestination(user="", host="sip.vapi.ai"))
+        await carrier.route_to_uri("+61370109710", destination=SipDestination(user="", host="sip.vapi.ai"))
 
 
 @pytest.mark.asyncio
@@ -650,7 +650,7 @@ async def test_enabling_inbound_tells_vapi_where_to_report_and_what_to_present(d
     from app.providers.base import SipDestination
 
     assert carrier.routed == [
-        ("+61283193000", SipDestination(user="+61283193000", host="vapi-credential-1.sip.vapi.ai", port=5060))
+        ("+61255503000", SipDestination(user="+61255503000", host="vapi-credential-1.sip.vapi.ai", port=5060))
     ]
 
     # Enabling again keeps the same secret: Vapi and the platform stay in step.

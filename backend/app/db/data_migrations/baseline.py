@@ -254,7 +254,7 @@ def migrate_tenant_settings(conn: Connection) -> None:
 def _tenant_default_regions(conn: Connection) -> dict[int, str]:
     """Infer each tenant's dialling region from the numbers they actually own.
 
-    Contacts imported in national format ("0406 511 984") carry no country of
+    Contacts imported in national format ("0491 570 156") carry no country of
     their own. Rather than assuming one — the previous code assumed +1 — the
     region is taken from the tenant's own caller-ID inventory, which is real
     evidence of where that organisation calls from. A tenant with numbers in

@@ -40,7 +40,7 @@ def _conversation(channel: str, **overrides) -> dict:
             "sender": {
                 "id": 7,
                 "name": "Priya Nair",
-                "phone_number": "+61406511984",
+                "phone_number": "+61491570156",
                 "email": "priya@example.com",
                 "type": "contact",
             },
@@ -74,7 +74,7 @@ def test_channel_is_read_from_the_conversation_meta(inbox_class, expected):
     conversation = chatwoot_service._conversation(_conversation(inbox_class))
     assert conversation.channel == expected
     assert conversation.contact_name == "Priya Nair"
-    assert conversation.contact_phone == "+61406511984"
+    assert conversation.contact_phone == "+61491570156"
     assert conversation.last_message == "Is the offer still on?"
     assert conversation.unread_count == 2
     assert conversation.last_activity_at is not None
@@ -230,7 +230,7 @@ def _contact_event(event: str, **overrides) -> dict:
         "event": event,
         "id": 7,
         "name": "Priya Nair",
-        "phone_number": "+61406511984",
+        "phone_number": "+61491570156",
         "email": "priya@example.com",
         "identifier": None,
         "avatar": "",
@@ -256,7 +256,7 @@ def test_contact_created_creates_the_contact_for_the_right_tenant(api, org):
     assert customer.tenant_id == org.tenant.id
     assert customer.external_id == "chatwoot-7"
     assert (customer.first_name, customer.last_name) == ("Priya", "Nair")
-    assert customer.phone_e164 == "+61406511984"
+    assert customer.phone_e164 == "+61491570156"
     assert customer.email == "priya@example.com"
     assert customer.source == "chatwoot"
 
@@ -281,7 +281,7 @@ def test_a_known_phone_is_enriched_not_duplicated(api, org):
     org.db.add(
         Customer(
             tenant_id=org.tenant.id, external_id="crm-1001", first_name="P.", last_name="Nair",
-            phone_raw="0406511984", phone_e164="+61406511984", phone_country="AU",
+            phone_raw="0491570156", phone_e164="+61491570156", phone_country="AU",
             source="import", status="contacted",
         )
     )

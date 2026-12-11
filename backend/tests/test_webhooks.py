@@ -244,7 +244,7 @@ def test_a_finished_call_raises_call_completed_with_the_api_shape(db, subscribed
     billing.get_or_create_wallet(db, tenant_id=tenant.id, user_id=owner.id)
     call = Call(
         tenant_id=tenant.id, provider=Provider.SIGNALWIRE, provider_call_id="wh-1",
-        direction=CallDirection.OUTBOUND, to_number="+61406511984", status=CallStatus.IN_PROGRESS,
+        direction=CallDirection.OUTBOUND, to_number="+61491570156", status=CallStatus.IN_PROGRESS,
         started_at=datetime.now(timezone.utc),
     )
     db.add(call)
@@ -273,7 +273,7 @@ def test_a_redelivered_provider_webhook_raises_the_event_once(db, subscribed):
     billing.get_or_create_wallet(db, tenant_id=tenant.id, user_id=owner.id)
     call = Call(
         tenant_id=tenant.id, provider=Provider.SIGNALWIRE, provider_call_id="wh-2",
-        direction=CallDirection.OUTBOUND, to_number="+61406511984", status=CallStatus.IN_PROGRESS,
+        direction=CallDirection.OUTBOUND, to_number="+61491570156", status=CallStatus.IN_PROGRESS,
     )
     db.add(call)
     db.flush()

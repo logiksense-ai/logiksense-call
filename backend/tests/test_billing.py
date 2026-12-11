@@ -47,7 +47,7 @@ def _call(db, tenant, user, *, provider_call_id="c-1") -> Call:
         tenant_id=tenant.id,
         provider=Provider.SIGNALWIRE,
         provider_call_id=provider_call_id,
-        to_number="+61406511984",
+        to_number="+61491570156",
         status=CallStatus.QUEUED,
         initiated_by_user_id=user.id,
     )

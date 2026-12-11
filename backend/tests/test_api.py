@@ -200,7 +200,7 @@ def test_contacts_are_invisible_across_organisations(client, alpha, beta):
     created = client.post(
         "/api/v1/contacts",
         headers=_auth(alpha),
-        json={"first_name": "Marcus", "last_name": "Vance", "phone": "+61406511984"},
+        json={"first_name": "Marcus", "last_name": "Vance", "phone": "+61491570156"},
     )
     assert created.status_code == 201
     contact_id = created.json()["id"]
@@ -259,7 +259,7 @@ def test_an_unparseable_number_is_stored_with_a_reason(client, alpha):
     response = client.post(
         "/api/v1/contacts",
         headers=_auth(alpha),
-        json={"first_name": "Bad", "phone": "4155551234"},
+        json={"first_name": "Bad", "phone": "2025550123"},
     )
     assert response.status_code == 201
     body = response.json()
@@ -271,16 +271,16 @@ def test_a_contact_with_an_explicit_country_parses(client, alpha):
     response = client.post(
         "/api/v1/contacts",
         headers=_auth(alpha),
-        json={"first_name": "Good", "phone": "4155551234", "country": "US"},
+        json={"first_name": "Good", "phone": "2025550123", "country": "US"},
     )
-    assert response.json()["phone_e164"] == "+14155551234"
+    assert response.json()["phone_e164"] == "+12025550123"
 
 
 def test_csv_import_reports_every_bad_row(client, alpha):
     csv_content = (
         "Customer ID,First Name,Last Name,Phone Number\n"
-        "C-1,Marcus,Vance,+61406511984\n"
-        "C-2,Elena,Rostova,+61406511985\n"
+        "C-1,Marcus,Vance,+61491570156\n"
+        "C-2,Elena,Rostova,+61491570157\n"
         "C-3,Broken,Row,not a phone\n"
     ).encode()
 
@@ -298,6 +298,28 @@ def test_csv_import_reports_every_bad_row(client, alpha):
     assert report["problems"][0]["external_id"] == "C-3"
 
 
+def test_a_state_column_becomes_the_contacts_time_zone(client, alpha):
+    """Where someone lives sets the hours the law lets them be called in."""
+    csv_content = (
+        "Customer ID,First Name,Phone Number,State\n"
+        "C-1,Marcus,+61491570156,WA\n"
+        "C-2,Elena,+61491570157,Narnia\n"
+    ).encode()
+
+    report = client.post(
+        "/api/v1/contacts/import",
+        headers=_auth(alpha),
+        files={"file": ("contacts.csv", csv_content, "text/csv")},
+    ).json()
+
+    assert report["imported"] == 2
+    assert [p["external_id"] for p in report["problems"]] == ["C-2"]
+    assert "not recognised" in report["problems"][0]["error"]
+    contacts = client.get("/api/v1/contacts", headers=_auth(alpha)).json()
+    zones = {c["external_id"]: c["timezone"] for c in contacts["items"]}
+    assert zones == {"C-1": "Australia/Perth", "C-2": None}
+
+
 def test_a_missing_required_column_is_refused_with_a_useful_message(client, alpha):
     response = client.post(
         "/api/v1/contacts/import",
@@ -312,12 +334,12 @@ def test_suppression_blocks_a_manual_dial(client, alpha):
     client.post(
         "/api/v1/suppressions",
         headers=_auth(alpha),
-        json={"phone": "+61406511984", "reason": "do_not_call"},
+        json={"phone": "+61491570156", "reason": "do_not_call"},
     )
     response = client.post(
         "/api/v1/calls/dial",
         headers=_auth(alpha),
-        json={"phone": "+61406511984"},
+        json={"phone": "+61491570156"},
     )
     assert response.status_code == 409
     assert "do-not-call" in response.json()["error"]["message"]
@@ -399,7 +421,7 @@ def test_an_api_key_authenticates_as_its_creator_in_its_own_tenant(client, alpha
     client.post(
         "/api/v1/contacts",
         headers=_auth(beta),
-        json={"first_name": "Beta", "phone": "+61406511987"},
+        json={"first_name": "Beta", "phone": "+61491570159"},
     )
 
     response = client.get("/api/v1/contacts", headers={"Authorization": f"Bearer {raw_key}"})
@@ -438,7 +460,7 @@ def test_a_campaign_starts_once_it_has_leads_and_an_agent(client, alpha):
     client.post(
         "/api/v1/contacts",
         headers=_auth(alpha),
-        json={"first_name": "Marcus", "phone": "+61406511984"},
+        json={"first_name": "Marcus", "phone": "+61491570156"},
     )
     campaign = client.post(
         "/api/v1/campaigns",
@@ -506,7 +528,7 @@ def test_a_campaign_without_an_owner_cannot_start_but_can_be_claimed(client, alp
     client.post(
         "/api/v1/contacts",
         headers=_auth(alpha),
-        json={"first_name": "Marcus", "phone": "+61406511984"},
+        json={"first_name": "Marcus", "phone": "+61491570156"},
     )
     campaign = client.post(
         "/api/v1/campaigns",
@@ -595,7 +617,7 @@ def test_dialling_without_credit_is_refused_before_a_provider_is_contacted(clien
               "vapi_phone_number_id": "pn_1", "voice_ai_provider": "vapi"},
     )
     response = client.post(
-        "/api/v1/calls/dial", headers=_auth(alpha), json={"phone": "+61406511984"}
+        "/api/v1/calls/dial", headers=_auth(alpha), json={"phone": "+61491570156"}
     )
     assert response.status_code == 402
     assert "Top up" in response.json()["error"]["message"]
@@ -910,7 +932,7 @@ def test_an_australian_number_cannot_be_bought_before_registration(
     response = client.post(
         "/api/v1/numbers",
         headers=_auth(alpha),
-        json={"provider": "crazytel", "phone_number": "+61283193000"},
+        json={"provider": "crazytel", "phone_number": "+61255503000"},
     )
 
     assert response.status_code == 422
@@ -938,7 +960,7 @@ def test_registering_then_buying_bridges_the_number_in_one_step(
             "name_2": "Marcus",
             "title": "Mr",
             "person_type": "B",
-            "contact_number": "+61406511984",
+            "contact_number": "+61491570156",
             "nickname": "Acme",
             "contact_name_1": "Marcus",
             "contact_name_2": "Vance",
@@ -955,7 +977,7 @@ def test_registering_then_buying_bridges_the_number_in_one_step(
     bought = client.post(
         "/api/v1/numbers",
         headers=_auth(alpha),
-        json={"provider": "crazytel", "phone_number": "+61283193000"},
+        json={"provider": "crazytel", "phone_number": "+61255503000"},
     )
     assert bought.status_code == 201, bought.text
     assert bought.json()["bridged"] is True
@@ -963,7 +985,7 @@ def test_registering_then_buying_bridges_the_number_in_one_step(
     # The registration actually reached the carrier with the purchase.
     _, sent = crazytel.purchases[0]
     assert (sent.address_id, sent.person_id) == ("addr-1", "person-1")
-    assert crazytel.bridged == ["+61283193000"]
+    assert crazytel.bridged == ["+61255503000"]
 
 
 def test_an_existing_address_and_holder_can_be_chosen_one_at_a_time(client, alpha, crazytel):
@@ -1011,11 +1033,11 @@ def test_buying_a_carrier_number_needs_the_voice_engine_before_money_moves(clien
     number, so the purchase is refused first — and says what to add."""
     _enable_crazytel(client, alpha, with_voice_engine=False)
     client.post("/api/v1/carriers/crazytel/addresses", headers=_auth(alpha), json={"city": "Sydney", "state": "NSW", "postcode": "2000"})
-    client.post("/api/v1/carriers/crazytel/owners", headers=_auth(alpha), json={"name_1": "Vance", "name_2": "Marcus", "title": "Mr", "person_type": "B", "contact_number": "+61406511984", "nickname": "Acme", "contact_name_1": "Marcus", "contact_name_2": "Vance", "birthdate": "1985-04-12"})
+    client.post("/api/v1/carriers/crazytel/owners", headers=_auth(alpha), json={"name_1": "Vance", "name_2": "Marcus", "title": "Mr", "person_type": "B", "contact_number": "+61491570156", "nickname": "Acme", "contact_name_1": "Marcus", "contact_name_2": "Vance", "birthdate": "1985-04-12"})
 
     response = client.post(
         "/api/v1/numbers", headers=_auth(alpha),
-        json={"provider": "crazytel", "phone_number": "+61283193000"},
+        json={"provider": "crazytel", "phone_number": "+61255503000"},
     )
 
     assert response.status_code == 503
@@ -1035,7 +1057,7 @@ def test_a_failed_connection_after_purchase_keeps_the_number_and_can_be_retried(
 
     _enable_crazytel(client, alpha)
     client.post("/api/v1/carriers/crazytel/addresses", headers=_auth(alpha), json={"city": "Sydney", "state": "NSW", "postcode": "2000"})
-    client.post("/api/v1/carriers/crazytel/owners", headers=_auth(alpha), json={"name_1": "Vance", "name_2": "Marcus", "title": "Mr", "person_type": "B", "contact_number": "+61406511984", "nickname": "Acme", "contact_name_1": "Marcus", "contact_name_2": "Vance", "birthdate": "1985-04-12"})
+    client.post("/api/v1/carriers/crazytel/owners", headers=_auth(alpha), json={"name_1": "Vance", "name_2": "Marcus", "title": "Mr", "person_type": "B", "contact_number": "+61491570156", "nickname": "Acme", "contact_name_1": "Marcus", "contact_name_2": "Vance", "birthdate": "1985-04-12"})
 
     async def _broken(db, *, number, engine=None):
         raise ProviderError("Vapi rejected the trunk credential.", provider="vapi")
@@ -1045,7 +1067,7 @@ def test_a_failed_connection_after_purchase_keeps_the_number_and_can_be_retried(
 
     bought = client.post(
         "/api/v1/numbers", headers=_auth(alpha),
-        json={"provider": "crazytel", "phone_number": "+61283193000"},
+        json={"provider": "crazytel", "phone_number": "+61255503000"},
     )
     assert bought.status_code == 201, bought.text
     body = bought.json()
@@ -1054,7 +1076,7 @@ def test_a_failed_connection_after_purchase_keeps_the_number_and_can_be_retried(
     assert crazytel.purchases, "the carrier sold it"
 
     listed = client.get("/api/v1/numbers", headers=_auth(alpha)).json()["items"]
-    assert [item["phone_number"] for item in listed] == ["+61283193000"]
+    assert [item["phone_number"] for item in listed] == ["+61255503000"]
 
     # Still broken: the retry says why, and the number stays.
     retry = client.post(f"/api/v1/numbers/{body['id']}/connect", headers=_auth(alpha))
@@ -1078,16 +1100,16 @@ def test_connecting_a_number_the_ai_answers_also_wires_inbound(client, alpha, cr
 
     _enable_crazytel(client, alpha)
     client.post("/api/v1/carriers/crazytel/addresses", headers=_auth(alpha), json={"city": "Sydney", "state": "NSW", "postcode": "2000"})
-    client.post("/api/v1/carriers/crazytel/owners", headers=_auth(alpha), json={"name_1": "Vance", "name_2": "Marcus", "title": "Mr", "person_type": "B", "contact_number": "+61406511984", "nickname": "Acme", "contact_name_1": "Marcus", "contact_name_2": "Vance", "birthdate": "1985-04-12"})
+    client.post("/api/v1/carriers/crazytel/owners", headers=_auth(alpha), json={"name_1": "Vance", "name_2": "Marcus", "title": "Mr", "person_type": "B", "contact_number": "+61491570156", "nickname": "Acme", "contact_name_1": "Marcus", "contact_name_2": "Vance", "birthdate": "1985-04-12"})
 
     bought = client.post(
         "/api/v1/numbers", headers=_auth(alpha),
-        json={"provider": "crazytel", "phone_number": "+61283193000"},
+        json={"provider": "crazytel", "phone_number": "+61255503000"},
     )
     assert bought.status_code == 201, bought.text
     assert bought.json()["bridged"] is True
     assert bought.json()["connection_issue"] is None
-    assert crazytel.inbound_enabled == ["+61283193000"]
+    assert crazytel.inbound_enabled == ["+61255503000"]
 
     # When the inbound side cannot be wired (no assistant chosen yet), the
     # number is still connected for outbound and the reason is spelled out.
@@ -1262,8 +1284,8 @@ def test_an_operator_can_transfer_a_live_call_to_a_sip_address(client, alpha, ap
         tenant_id=alpha["user"]["tenant_id"],
         provider=Provider.TWILIO,
         provider_call_id="CA-live-1",
-        to_number="+61406511984",
-        from_number="+61345178340",
+        to_number="+61491570156",
+        from_number="+61355508340",
         status=CallStatus.IN_PROGRESS,
     )
     api_db.add(call)
@@ -1288,7 +1310,7 @@ def test_a_transfer_names_exactly_one_target(client, alpha):
     response = client.post(
         "/api/v1/supervision/transfer/blind",
         headers=_auth(alpha),
-        json={"call_id": 1, "target_phone": "+61406511984", "target_sip_uri": "sip:1@pbx.example.com"},
+        json={"call_id": 1, "target_phone": "+61491570156", "target_sip_uri": "sip:1@pbx.example.com"},
     )
     assert response.status_code == 422
 
@@ -1312,7 +1334,7 @@ def test_the_agents_own_handoff_is_recorded_from_the_engines_transfer_update(
         tenant_id=tenant_id,
         provider=Provider.VAPI,
         provider_call_id="vapi-call-7",
-        to_number="+61406511984",
+        to_number="+61491570156",
         status=CallStatus.IN_PROGRESS,
     )
     api_db.add(call)
@@ -1350,7 +1372,7 @@ def test_the_agents_own_handoff_is_recorded_from_the_engines_transfer_update(
 
 
 # ============================================================ assignment
-def _seed_number(api_db, tenant_id, e164="+61283193000"):
+def _seed_number(api_db, tenant_id, e164="+61255503000"):
     from app.models import NumberStatus, PhoneNumber
 
     number = PhoneNumber(
@@ -1414,7 +1436,7 @@ def test_a_contact_can_be_corrected_without_touching_its_reference(client, alpha
     created = client.post(
         "/api/v1/contacts",
         headers=_auth(alpha),
-        json={"first_name": "Marcs", "phone": "+61406511984", "external_id": "CRM-77"},
+        json={"first_name": "Marcs", "phone": "+61491570156", "external_id": "CRM-77"},
     ).json()
 
     fixed = client.patch(
@@ -1427,7 +1449,7 @@ def test_a_contact_can_be_corrected_without_touching_its_reference(client, alpha
     assert body["first_name"] == "Marcus"
     assert body["email"] == "marcus@example.com"
     # Untouched fields are untouched; the import key is not editable at all.
-    assert body["phone_e164"] == "+61406511984"
+    assert body["phone_e164"] == "+61491570156"
     assert body["external_id"] == "CRM-77"
 
 
@@ -1435,15 +1457,15 @@ def test_a_changed_number_is_parsed_like_a_new_one(client, alpha):
     created = client.post(
         "/api/v1/contacts",
         headers=_auth(alpha),
-        json={"first_name": "Priya", "phone": "+61406511984"},
+        json={"first_name": "Priya", "phone": "+61491570156"},
     ).json()
 
     national = client.patch(
         f"/api/v1/contacts/{created['id']}",
         headers=_auth(alpha),
-        json={"phone": "0406 511 985", "country": "AU"},
+        json={"phone": "0491 570 157", "country": "AU"},
     ).json()
-    assert national["phone_e164"] == "+61406511985"
+    assert national["phone_e164"] == "+61491570157"
     assert national["phone_country"] == "AU"
 
     # A broken number is saved with the reason rather than refused: an
@@ -1461,7 +1483,7 @@ def test_a_contact_in_another_organisation_cannot_be_edited(client, alpha, beta)
     theirs = client.post(
         "/api/v1/contacts",
         headers=_auth(beta),
-        json={"first_name": "Theirs", "phone": "+61406511986"},
+        json={"first_name": "Theirs", "phone": "+61491570158"},
     ).json()
 
     response = client.patch(
@@ -1474,7 +1496,7 @@ def test_an_unknown_timezone_is_refused(client, alpha):
     created = client.post(
         "/api/v1/contacts",
         headers=_auth(alpha),
-        json={"first_name": "Zed", "phone": "+61406511987"},
+        json={"first_name": "Zed", "phone": "+61491570159"},
     ).json()
     response = client.patch(
         f"/api/v1/contacts/{created['id']}",
@@ -1604,13 +1626,13 @@ def test_creating_a_contact_raises_contact_created(client, alpha, api_db, monkey
     saved = client.put("/api/v1/settings", headers=_auth(alpha), json={"webhook_url": "https://crm.example.com/hooks"})
     assert saved.status_code == 200, saved.text
     created = client.post(
-        "/api/v1/contacts", headers=_auth(alpha), json={"first_name": "Marcus", "phone": "+61406511984"}
+        "/api/v1/contacts", headers=_auth(alpha), json={"first_name": "Marcus", "phone": "+61491570156"}
     ).json()
 
     api_db.expire_all()
     (delivery,) = api_db.query(WebhookDelivery).filter(WebhookDelivery.event == WebhookEvent.CONTACT_CREATED).all()
     assert delivery.payload["data"]["id"] == created["id"]
-    assert delivery.payload["data"]["phone_e164"] == "+61406511984"
+    assert delivery.payload["data"]["phone_e164"] == "+61491570156"
 
 
 # ============================================================ automations (API)
@@ -1679,7 +1701,7 @@ def test_rules_are_written_by_admins_and_read_by_supervisors(client, alpha):
 
 
 def test_contact_statuses_are_the_organisations_own(client, alpha):
-    client.post("/api/v1/contacts", headers=_auth(alpha), json={"first_name": "A", "phone": "+61406511984"})
+    client.post("/api/v1/contacts", headers=_auth(alpha), json={"first_name": "A", "phone": "+61491570156"})
     assert client.get("/api/v1/contacts/statuses", headers=_auth(alpha)).json() == ["new"]
 
 

@@ -48,6 +48,7 @@ from app.models.enums import (
     WebhookEvent,
 )
 from app.core.phone import normalise_phone
+from app.core.places import zone_from_place
 from app.schemas.common import Schema
 
 #: Voice and model identifiers, and the language tags that travel with them.
@@ -219,6 +220,17 @@ class ContactDetailOut(ContactOut):
     attributes: Optional[dict[str, Any]] = None
 
 
+def _contact_timezone(cls, value: Optional[str]) -> Optional[str]:
+    """Where a contact lives: an IANA zone or an Australian state, stored as
+    the zone. The calling-hours law is judged there."""
+    if value is None or not value.strip():
+        return None
+    zone = zone_from_place(value)
+    if zone is None:
+        raise ValueError(f"{value.strip()} is not a recognised time zone or Australian state.")
+    return zone
+
+
 class ContactCreateRequest(Schema):
     external_id: Optional[Annotated[str, Field(max_length=255)]] = None
     first_name: Annotated[str, Field(min_length=1, max_length=255)]
@@ -227,6 +239,8 @@ class ContactCreateRequest(Schema):
     country: Optional[Annotated[str, Field(min_length=2, max_length=2)]] = None
     email: Optional[Annotated[str, Field(max_length=255)]] = None
     timezone: Optional[Annotated[str, Field(max_length=64)]] = None
+
+    _known_timezone = field_validator("timezone")(classmethod(_contact_timezone))
 
 
 class NoteOut(Schema):
@@ -298,18 +312,7 @@ class ContactUpdateRequest(Schema):
     timezone: Optional[Annotated[str, Field(max_length=64)]] = None
     status: Optional[Annotated[str, Field(min_length=1, max_length=64)]] = None
 
-    @field_validator("timezone")
-    @classmethod
-    def _known_timezone(cls, value: Optional[str]) -> Optional[str]:
-        if value is None or not value.strip():
-            return None
-        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-
-        try:
-            ZoneInfo(value.strip())
-        except (ZoneInfoNotFoundError, ValueError):
-            raise ValueError(f"{value} is not a recognised timezone.")
-        return value.strip()
+    _known_timezone = field_validator("timezone")(classmethod(_contact_timezone))
 
 
 class ImportProblem(Schema):

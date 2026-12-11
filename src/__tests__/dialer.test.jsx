@@ -35,8 +35,8 @@ import { calls as callsApi, contacts as contactsApi, supervision as supervisionA
 import DialerPage from '../pages/DialerPage';
 
 const NUMBERS = [
-  { id: 11, phone_number: '+61345178341', assigned_to_user_id: 1 },
-  { id: 12, phone_number: '+61345178342', assigned_to_user_id: null },
+  { id: 11, phone_number: '+61355508341', assigned_to_user_id: 1 },
+  { id: 12, phone_number: '+61355508342', assigned_to_user_id: null },
 ];
 
 function renderDialer(route = '/dialer') {
@@ -48,13 +48,13 @@ function renderDialer(route = '/dialer') {
 }
 
 const call = (overrides) => ({
-  id: 77, to_number: '+61406511984', from_number: '+61345178341', kind: 'human', direction: 'outbound',
+  id: 77, to_number: '+61491570156', from_number: '+61355508341', kind: 'human', direction: 'outbound',
   status: 'ringing', provider_call_id: null, outcome: null, outcome_label: null, ...overrides,
 });
 
 beforeEach(() => {
   vi.clearAllMocks();
-  currentUser = { id: 1, device: 'phone', phone_e164: '+61411222333' };
+  currentUser = { id: 1, device: 'phone', phone_e164: '+61491570006' };
   telephonyApi.callerIds.mockResolvedValue(NUMBERS);
   telephonyApi.token.mockResolvedValue({ token: 'jwt' });
   supervisionApi.setHold.mockResolvedValue({ ok: true });
@@ -67,13 +67,13 @@ describe('calling yourself', () => {
 
     renderDialer();
     await userEvent.click(screen.getByRole('button', { name: /Call myself/i }));
-    await userEvent.type(screen.getByLabelText(/Number to call/i), '+61406511984');
+    await userEvent.type(screen.getByLabelText(/Number to call/i), '+61491570156');
     await screen.findByLabelText(/Call from/i);
     await userEvent.click(screen.getByRole('button', { name: /^Call .* from my phone/i }));
 
     await waitFor(() => expect(callsApi.human).toHaveBeenCalled());
     expect(callsApi.human.mock.calls[0][0]).toEqual({
-      phone: '+61406511984',
+      phone: '+61491570156',
       contact_id: undefined,
       caller_id_number_id: 11,
       device: 'phone',
@@ -90,7 +90,7 @@ describe('calling yourself', () => {
       .mockResolvedValueOnce(call({ provider_call_id: 'CA-2' }))
       .mockResolvedValue(call({ provider_call_id: 'CA-2', status: 'in_progress' }));
 
-    renderDialer('/dialer?to=%2B61406511984&contact=5');
+    renderDialer('/dialer?to=%2B61491570156&contact=5');
     await screen.findByLabelText(/Call from/i);
     await userEvent.click(screen.getByRole('button', { name: /^Call .* from my phone/i }));
 
@@ -109,7 +109,7 @@ describe('calling yourself', () => {
       call({ status: 'cancelled', outcome: 'cancelled', outcome_label: 'Your device did not answer, so the customer was not called.' }),
     );
 
-    renderDialer('/dialer?to=%2B61406511984');
+    renderDialer('/dialer?to=%2B61491570156');
     await screen.findByLabelText(/Call from/i);
     await userEvent.click(screen.getByRole('button', { name: /^Call .* from my phone/i }));
 
@@ -122,7 +122,7 @@ describe('calling yourself', () => {
     callsApi.get.mockResolvedValue(call({ provider_call_id: 'CA-2', status: 'in_progress' }));
     callsApi.cancel.mockResolvedValue({ ok: true });
 
-    renderDialer('/dialer?to=%2B61406511984');
+    renderDialer('/dialer?to=%2B61491570156');
     await screen.findByLabelText(/Call from/i);
     await userEvent.click(screen.getByRole('button', { name: /^Call .* from my phone/i }));
     await userEvent.click(await screen.findByRole('button', { name: /End/i }));
@@ -132,7 +132,7 @@ describe('calling yourself', () => {
 
   it('falls back to the browser when the saved mobile has no number, and says so in the option', async () => {
     currentUser = { id: 1, device: 'phone', phone_e164: null };
-    renderDialer('/dialer?to=%2B61406511984');
+    renderDialer('/dialer?to=%2B61491570156');
 
     const talkThrough = await screen.findByLabelText(/Talk through/i);
     expect(talkThrough).toHaveValue('browser');
@@ -143,7 +143,7 @@ describe('calling yourself', () => {
 
   it('calls a contact picked from the CRM, recorded against them', async () => {
     contactsApi.list.mockResolvedValue({
-      items: [{ id: 5, first_name: 'Priya', last_name: 'Nair', phone_e164: '+61406511984' }],
+      items: [{ id: 5, first_name: 'Priya', last_name: 'Nair', phone_e164: '+61491570156' }],
       total: 1, limit: 8, offset: 0,
     });
     callsApi.human.mockResolvedValue(call());
@@ -154,7 +154,7 @@ describe('calling yourself', () => {
     await userEvent.type(screen.getByLabelText(/Search contacts/i), 'Pri');
     await userEvent.click(await screen.findByRole('button', { name: /Priya Nair/ }));
 
-    expect(screen.getByLabelText(/Number to call/i)).toHaveValue('+61406511984');
+    expect(screen.getByLabelText(/Number to call/i)).toHaveValue('+61491570156');
     expect(screen.getByText(/Calling/)).toHaveTextContent('Priya Nair');
 
     await screen.findByLabelText(/Call from/i);
@@ -165,7 +165,7 @@ describe('calling yourself', () => {
 
   it('as a browser device, registers the softphone to answer rather than to dial', async () => {
     currentUser = { id: 1, device: 'browser' };
-    renderDialer('/dialer?to=%2B61406511984');
+    renderDialer('/dialer?to=%2B61491570156');
 
     await waitFor(() => expect(softphone.register).toHaveBeenCalled());
     const events = Object.fromEntries(softphone.on.mock.calls);
@@ -179,11 +179,11 @@ describe('calling yourself', () => {
 
 describe('choosing where to be rung', () => {
   it('sends the chosen handset with the call', async () => {
-    currentUser = { id: 1, device: 'phone', phone_e164: '+61411222333' };
+    currentUser = { id: 1, device: 'phone', phone_e164: '+61491570006' };
     callsApi.human.mockResolvedValue(call());
     callsApi.get.mockResolvedValue(call());
 
-    renderDialer('/dialer?to=%2B61406511984');
+    renderDialer('/dialer?to=%2B61491570156');
     const talkThrough = await screen.findByLabelText(/Talk through/i);
     expect(talkThrough).toHaveValue('phone');
 

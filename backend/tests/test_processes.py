@@ -164,7 +164,7 @@ def test_variables_offer_built_ins_and_imported_columns(api):
     api.db.add(
         Customer(
             tenant_id=tenant_id, external_id="c1", first_name="Priya", last_name="Nair",
-            phone_raw="0406511984", phone_e164="+61406511984", source="import", status="new",
+            phone_raw="0491570156", phone_e164="+61491570156", source="import", status="new",
             attributes={"invoice_number": "INV-204", "amount_owed": "$340"},
         )
     )
@@ -179,7 +179,7 @@ def test_saving_builds_the_complete_vapi_assistant(api, vapi):
     auth = _register(api.client)
     _connect_vapi(api.client, auth)
     body = _process_body(
-        handoff_settings={"destinations": [{"label": "Accounts", "target": "+61390001111", "description": "The customer disputes the invoice."}]}
+        handoff_settings={"destinations": [{"label": "Accounts", "target": "+61370101111", "description": "The customer disputes the invoice."}]}
     )
     created = api.client.post("/api/v1/processes", headers=auth, json=body).json()
     assert created["vapi_status"] == "synced"
@@ -267,7 +267,7 @@ def _tenant_with_process(db, tenant_factory, *, assistant="asst-9") -> SimpleNam
     db.add(TenantSettings(tenant_id=tenant.id, default_process_id=process.id, ai_agent_prompt="Legacy prompt"))
     customer = Customer(
         tenant_id=tenant.id, external_id="c1", first_name="Priya", last_name="Nair",
-        phone_raw="0406511984", phone_e164="+61406511984", email="priya@example.com",
+        phone_raw="0491570156", phone_e164="+61491570156", email="priya@example.com",
         source="import", status="new", attributes={"Invoice Number": "INV-204", "phone": "should not win"},
     )
     db.add(customer)
@@ -305,7 +305,7 @@ def test_the_contact_reaches_the_script_including_imported_columns(db, tenant_fa
     variables = processes.call_variables(world.customer, campaign=campaign)
     assert variables["first_name"] == "Priya"
     assert variables["invoice_number"] == "INV-204", "an imported column, under its placeholder name"
-    assert variables["phone"] == "+61406511984", "a built-in is never replaced by a column of the same name"
+    assert variables["phone"] == "+61491570156", "a built-in is never replaced by a column of the same name"
     assert variables["campaign_name"] == "March reminders"
     assert variables["contact_first_name"] == "Priya", "scripts written before processes still work"
 
@@ -318,7 +318,7 @@ def test_a_vapi_campaign_will_not_start_on_a_process_not_yet_in_vapi(api):
     campaign = Campaign(tenant_id=tenant_id, name="Run", provider=Provider.VAPI, process_id=process["id"], status=CampaignStatus.DRAFT, created_by_user_id=1)
     api.db.add(campaign)
     api.db.flush()
-    customer = Customer(tenant_id=tenant_id, external_id="x", first_name="A", last_name="B", phone_raw="0406511984", phone_e164="+61406511984", source="import", status="new")
+    customer = Customer(tenant_id=tenant_id, external_id="x", first_name="A", last_name="B", phone_raw="0491570156", phone_e164="+61491570156", source="import", status="new")
     api.db.add(customer)
     api.db.flush()
     from app.models import CampaignLead
@@ -338,7 +338,7 @@ def test_vapi_answers_land_on_the_call_held_to_the_field_types(db, tenant_factor
 
     world = _tenant_with_process(db, tenant_factory)
     world.process.capture_fields = _process_body()["capture_fields"]
-    call = Call(tenant_id=world.tenant.id, provider=Provider.VAPI, to_number="+61406511984", provider_call_id="v-1", status=CallStatus.IN_PROGRESS, process_id=world.process.id)
+    call = Call(tenant_id=world.tenant.id, provider=Provider.VAPI, to_number="+61491570156", provider_call_id="v-1", status=CallStatus.IN_PROGRESS, process_id=world.process.id)
     db.add(call)
     db.flush()
 
@@ -368,7 +368,7 @@ def test_signalwire_answers_come_from_the_post_prompt(db, tenant_factory, monkey
     from app.providers.signalwire import SignalWireProvider
 
     world = _tenant_with_process(db, tenant_factory)
-    call = Call(tenant_id=world.tenant.id, provider=Provider.SIGNALWIRE, to_number="+61406511984", provider_call_id="sw-1", status=CallStatus.IN_PROGRESS, process_id=world.process.id)
+    call = Call(tenant_id=world.tenant.id, provider=Provider.SIGNALWIRE, to_number="+61491570156", provider_call_id="sw-1", status=CallStatus.IN_PROGRESS, process_id=world.process.id)
     db.add(call)
     db.flush()
 
@@ -385,7 +385,7 @@ def test_signalwire_answers_come_from_the_post_prompt(db, tenant_factory, monkey
 
 def test_a_call_without_a_process_ignores_stray_answers(db, tenant_factory):
     tenant = tenant_factory()
-    call = Call(tenant_id=tenant.id, provider=Provider.VAPI, to_number="+61406511984", provider_call_id="v-2", status=CallStatus.IN_PROGRESS)
+    call = Call(tenant_id=tenant.id, provider=Provider.VAPI, to_number="+61491570156", provider_call_id="v-2", status=CallStatus.IN_PROGRESS)
     db.add(call)
     db.flush()
     call_service.apply_snapshot(db, call=call, snapshot=CallSnapshot(provider_call_id="v-2", status=CallStatus.IN_PROGRESS, answers={"x": 1}))
@@ -435,11 +435,11 @@ def test_an_inbound_signalwire_call_runs_the_numbers_process_with_the_callers_de
     db.add(process)
     db.flush()
     db.add(TenantSettings(tenant_id=tenant.id))
-    db.add(PhoneNumber(tenant_id=tenant.id, provider=Provider.SIGNALWIRE, phone_number="+61345178350", country="AU", status=NumberStatus.ACTIVE, process_id=process.id))
-    db.add(Customer(tenant_id=tenant.id, external_id="known", first_name="Priya", last_name="Nair", phone_raw="+61406511984", phone_e164="+61406511984", source="import", status="new"))
+    db.add(PhoneNumber(tenant_id=tenant.id, provider=Provider.SIGNALWIRE, phone_number="+61355508350", country="AU", status=NumberStatus.ACTIVE, process_id=process.id))
+    db.add(Customer(tenant_id=tenant.id, external_id="known", first_name="Priya", last_name="Nair", phone_raw="+61491570156", phone_e164="+61491570156", source="import", status="new"))
     db.commit()
 
-    body = json.dumps({"call": {"call_id": "sw-in-9", "from": "+61406511984", "to": "+61345178350"}}).encode()
+    body = json.dumps({"call": {"call_id": "sw-in-9", "from": "+61491570156", "to": "+61355508350"}}).encode()
     signature = hmac.new(signing_key.encode(), body, hashlib.sha256).hexdigest()
     response = api.client.post(
         "/api/v1/webhooks/signalwire/inbound", content=body,
@@ -464,7 +464,7 @@ def test_a_bridged_number_answers_with_its_process_assistant(db, tenant_factory)
     db.add(own)
     db.flush()
     settings_row = db.query(TenantSettings).filter_by(tenant_id=world.tenant.id).one()
-    number = PhoneNumber(tenant_id=world.tenant.id, provider=Provider.CRAZYTEL, phone_number="+61370369710", status=NumberStatus.ACTIVE)
+    number = PhoneNumber(tenant_id=world.tenant.id, provider=Provider.CRAZYTEL, phone_number="+61370109710", status=NumberStatus.ACTIVE)
     db.add(number)
     db.flush()
 
@@ -476,7 +476,7 @@ def test_a_bridged_number_answers_with_its_process_assistant(db, tenant_factory)
 # ================================================================= imports
 def test_an_import_keeps_the_columns_it_does_not_recognise(db, tenant_factory):
     tenant = tenant_factory()
-    rows = [{"First Name": "Priya", "Phone": "+61406511984", "Invoice Number": "INV-204", "Amount Owed": "$340", "Notes": " "}]
+    rows = [{"First Name": "Priya", "Phone": "+61491570156", "Invoice Number": "INV-204", "Amount Owed": "$340", "Notes": " "}]
     mapping = contacts.map_columns(list(rows[0]))
     contacts.import_rows(db, tenant_id=tenant.id, rows=rows, mapping=mapping, default_region="AU")
     customer = db.query(Customer).filter_by(tenant_id=tenant.id).one()

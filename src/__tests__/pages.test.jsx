@@ -96,8 +96,8 @@ describe('supervisor dashboard', () => {
         provider_call_id: 'CA1',
         agent_user_id: 7,
         contact_id: 3,
-        to_number: '+61406511984',
-        from_number: '+61345178340',
+        to_number: '+61491570156',
+        from_number: '+61355508340',
         status: 'in_progress',
         started_at: new Date().toISOString(),
         duration_seconds: 65,
@@ -110,7 +110,7 @@ describe('supervisor dashboard', () => {
 
     renderPage(<SupervisionPage />);
 
-    expect(await screen.findByText(/\+61 406 511 984/)).toBeInTheDocument();
+    expect(await screen.findByText(/\+61 491 570 156/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Listen/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Whisper/i })).toBeInTheDocument();
   });
@@ -119,7 +119,7 @@ describe('supervisor dashboard', () => {
     endpoints.supervision.liveCalls.mockResolvedValue([
       {
         call_id: 42,
-        to_number: '+61406511984',
+        to_number: '+61491570156',
         status: 'in_progress',
         duration_seconds: 30,
         sentiment_score: null,
@@ -129,7 +129,7 @@ describe('supervisor dashboard', () => {
     endpoints.supervision.sessions.mockResolvedValue([]);
 
     renderPage(<SupervisionPage />);
-    await screen.findByText(/\+61 406 511 984/);
+    await screen.findByText(/\+61 491 570 156/);
 
     // The old softphone displayed "Positive (0.88)" on every call.
     expect(screen.queryByText(/0\.88/)).not.toBeInTheDocument();
@@ -301,7 +301,7 @@ describe('list screens render and report their state', () => {
           first_name: 'Bad',
           last_name: 'Number',
           phone_e164: null,
-          phone_raw: '4155551234',
+          phone_raw: '2025550123',
           email: null,
           source: 'import',
           last_contacted_at: null,
@@ -328,7 +328,7 @@ describe('list screens render and report their state', () => {
       items: [
         {
           id: 1,
-          phone_number: '+61345178340',
+          phone_number: '+61355508340',
           provider: 'twilio',
           country: 'AU',
           status: 'active',
@@ -496,17 +496,17 @@ describe('my device', () => {
   it('saves how I am reached and can ring me to prove it', async () => {
     endpoints.settings.get.mockResolvedValue(settings);
     endpoints.settings.engines.mockResolvedValue([]);
-    endpoints.auth.updateMe.mockResolvedValue({ id: 1, device: 'phone', phone_e164: '+61411222333' });
-    endpoints.telephony.testDevice.mockResolvedValue({ message: 'Ringing +61411222333. Answer it to hear the confirmation.' });
+    endpoints.auth.updateMe.mockResolvedValue({ id: 1, device: 'phone', phone_e164: '+61491570006' });
+    endpoints.telephony.testDevice.mockResolvedValue({ message: 'Ringing +61491570006. Answer it to hear the confirmation.' });
 
     renderPage(<SettingsPage />);
 
     await userEvent.selectOptions(await screen.findByLabelText(/Ring me on by default/i), 'phone');
-    await userEvent.type(screen.getByLabelText(/My personal mobile/i), '0411 222 333');
+    await userEvent.type(screen.getByLabelText(/My personal mobile/i), '0491 570 006');
     await userEvent.click(screen.getByRole('button', { name: /Save my device/i }));
 
     await waitFor(() => expect(endpoints.auth.updateMe).toHaveBeenCalled());
-    expect(endpoints.auth.updateMe.mock.calls[0][0]).toEqual({ device: 'phone', phone: '0411 222 333', sip_uri: '' });
+    expect(endpoints.auth.updateMe.mock.calls[0][0]).toEqual({ device: 'phone', phone: '0491 570 006', sip_uri: '' });
 
     await userEvent.click(screen.getByRole('button', { name: /Ring me now/i }));
     expect(await screen.findByText(/Answer it to hear the confirmation/i)).toBeInTheDocument();

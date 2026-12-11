@@ -29,6 +29,10 @@ from app.models import (
     SuppressionReason,
 )
 from app.services import dialer
+from tests.fictional_numbers import MOBILES
+
+# Dialling depends on the calling-hours law, so on the clock: pin it.
+pytestmark = pytest.mark.usefixtures("lawful_now")
 
 
 @pytest.fixture
@@ -55,7 +59,7 @@ def setup(db, tenant_factory, user_factory):
     return tenant, owner, campaign
 
 
-def _contact(db, tenant, *, e164="+61406511984", tz=None, external_id="C-1") -> Customer:
+def _contact(db, tenant, *, e164="+61491570156", tz=None, external_id="C-1") -> Customer:
     customer = Customer(
         tenant_id=tenant.id,
         external_id=external_id,
@@ -89,7 +93,7 @@ def test_window_is_evaluated_in_the_contacts_timezone(db, setup):
     the recipient, not the operator."""
     tenant, _, campaign = setup
     sydney = _contact(db, tenant, tz="Australia/Sydney", external_id="C-SYD")
-    london = _contact(db, tenant, tz="Europe/London", e164="+447400123456", external_id="C-LON")
+    london = _contact(db, tenant, tz="Europe/London", e164="+447700900456", external_id="C-LON")
 
     # 2026-09-16 00:30 UTC == 10:30 Sydney (inside) == 01:30 London (outside).
     moment = datetime(2026, 9, 16, 0, 30, tzinfo=timezone.utc)
@@ -102,7 +106,7 @@ def test_timezone_is_derived_from_the_number_when_the_contact_has_none(db, setup
     """An imported list has no timezone column; the number's numbering plan
     supplies one, rather than applying the operator's own hours."""
     tenant, _, campaign = setup
-    au_contact = _contact(db, tenant, e164="+61406511984", tz=None)
+    au_contact = _contact(db, tenant, e164="+61491570156", tz=None)
 
     zone = dialer.contact_timezone(au_contact, campaign)
     assert "Australia" in str(zone)
@@ -142,22 +146,39 @@ async def test_a_lead_outside_the_window_is_rescheduled_not_dialled(db, setup):
     # window on a day that is never allowed is shut at every instant; the
     # previous `calling_days = []` did *not* shut it — see the test below.
     campaign.calling_days = [_tomorrow_weekday()]
+    campaign.calling_window_start = time(10, 0)
+    campaign.calling_window_end = time(10, 1)
+    db.flush()
+
+    assert await dialer.dial_lead(db, lead=lead, campaign=campaign) is False
+    assert lead.status is LeadStatus.PENDING
+    assert lead.next_attempt_at is not None
+    assert lead.status_reason == dialer.SkipReason.OUTSIDE_WINDOW
+
+
+@pytest.mark.asyncio
+async def test_a_campaign_whose_hours_are_never_lawful_says_so(db, setup):
+    """3am is inside the campaign's own hours but never inside the law's, so
+    the lead must not wait for a window that will not open."""
+    tenant, _, campaign = setup
+    contact = _contact(db, tenant, tz="Australia/Sydney")
+    lead = CampaignLead(tenant_id=tenant.id, campaign_id=campaign.id, customer_id=contact.id)
+    db.add(lead)
+    campaign.calling_days = [1, 2, 3, 4, 5, 6, 7]
     campaign.calling_window_start = time(3, 0)
     campaign.calling_window_end = time(3, 1)
     db.flush()
 
     assert await dialer.dial_lead(db, lead=lead, campaign=campaign) is False
     assert lead.status is LeadStatus.PENDING
-    assert lead.next_attempt_at is not None
-    assert "calling hours" in lead.status_reason
+    assert lead.status_reason == dialer.SkipReason.NEVER_LAWFUL
 
 
 def _tomorrow_weekday() -> int:
     """A weekday that is never today in the contact's own zone."""
-    from datetime import datetime, timezone as _tz
     from zoneinfo import ZoneInfo
 
-    today = datetime.now(_tz.utc).astimezone(ZoneInfo("Australia/Sydney")).isoweekday()
+    today = dialer.utcnow().astimezone(ZoneInfo("Australia/Sydney")).isoweekday()
     return today % 7 + 1
 
 
@@ -227,11 +248,11 @@ async def test_a_suppressed_number_is_never_dialled(db, setup):
 
 def test_suppression_is_scoped_to_the_tenant(db, tenant_factory):
     alpha, beta = tenant_factory(), tenant_factory()
-    db.add(Suppression(tenant_id=alpha.id, phone_e164="+61406511984"))
+    db.add(Suppression(tenant_id=alpha.id, phone_e164="+61491570156"))
     db.flush()
 
-    assert dialer.is_suppressed(db, tenant_id=alpha.id, phone_e164="+61406511984")
-    assert not dialer.is_suppressed(db, tenant_id=beta.id, phone_e164="+61406511984")
+    assert dialer.is_suppressed(db, tenant_id=alpha.id, phone_e164="+61491570156")
+    assert not dialer.is_suppressed(db, tenant_id=beta.id, phone_e164="+61491570156")
 
 
 def test_an_expired_suppression_no_longer_blocks(db, tenant_factory):
@@ -239,12 +260,12 @@ def test_an_expired_suppression_no_longer_blocks(db, tenant_factory):
     db.add(
         Suppression(
             tenant_id=tenant.id,
-            phone_e164="+61406511984",
+            phone_e164="+61491570156",
             expires_at=datetime.now(timezone.utc) - timedelta(days=1),
         )
     )
     db.flush()
-    assert not dialer.is_suppressed(db, tenant_id=tenant.id, phone_e164="+61406511984")
+    assert not dialer.is_suppressed(db, tenant_id=tenant.id, phone_e164="+61491570156")
 
 
 @pytest.mark.asyncio
@@ -272,22 +293,22 @@ async def test_a_contact_without_a_valid_number_fails_rather_than_dialling(db, s
 # =============================================== caller-ID selection (evidence)
 def test_local_presence_is_preferred(db, setup):
     tenant, _, _ = setup
-    _number(db, tenant, e164="+12024909125", country="US", health=95)
-    au = _number(db, tenant, e164="+61345178340", country="AU", health=70)
+    _number(db, tenant, e164="+12025550125", country="US", health=95)
+    au = _number(db, tenant, e164="+61355508340", country="AU", health=70)
 
     chosen = dialer.select_caller_id(
-        db, tenant_id=tenant.id, provider=Provider.SIGNALWIRE, destination="+61406511984"
+        db, tenant_id=tenant.id, provider=Provider.SIGNALWIRE, destination="+61491570156"
     )
     assert chosen.id == au.id, "an AU destination should be called from an AU number"
 
 
 def test_among_equals_the_healthier_number_wins(db, setup):
     tenant, _, _ = setup
-    weak = _number(db, tenant, e164="+61345178001", country="AU", health=45)
-    strong = _number(db, tenant, e164="+61345178002", country="AU", health=92)
+    weak = _number(db, tenant, e164="+61355508001", country="AU", health=45)
+    strong = _number(db, tenant, e164="+61355508002", country="AU", health=92)
 
     chosen = dialer.select_caller_id(
-        db, tenant_id=tenant.id, provider=Provider.SIGNALWIRE, destination="+61406511984"
+        db, tenant_id=tenant.id, provider=Provider.SIGNALWIRE, destination="+61491570156"
     )
     assert chosen.id == strong.id
 
@@ -295,34 +316,34 @@ def test_among_equals_the_healthier_number_wins(db, setup):
 def test_an_unscored_number_ranks_below_a_proven_one(db, setup):
     """A new number is unproven, not good."""
     tenant, _, _ = setup
-    unscored = _number(db, tenant, e164="+61345178003", country="AU", health=None)
-    proven = _number(db, tenant, e164="+61345178004", country="AU", health=90)
+    unscored = _number(db, tenant, e164="+61355508003", country="AU", health=None)
+    proven = _number(db, tenant, e164="+61355508004", country="AU", health=90)
 
     chosen = dialer.select_caller_id(
-        db, tenant_id=tenant.id, provider=Provider.SIGNALWIRE, destination="+61406511984"
+        db, tenant_id=tenant.id, provider=Provider.SIGNALWIRE, destination="+61491570156"
     )
     assert chosen.id == proven.id
 
 
 def test_unhealthy_numbers_are_excluded_entirely(db, setup):
     tenant, _, _ = setup
-    _number(db, tenant, e164="+61345178005", country="AU", health=10)
+    _number(db, tenant, e164="+61355508005", country="AU", health=10)
 
     chosen = dialer.select_caller_id(
-        db, tenant_id=tenant.id, provider=Provider.SIGNALWIRE, destination="+61406511984"
+        db, tenant_id=tenant.id, provider=Provider.SIGNALWIRE, destination="+61491570156"
     )
     assert chosen is None, "a number below the health floor must not be used"
 
 
 def test_spare_numbers_are_not_used_for_calls(db, setup):
     tenant, _, _ = setup
-    spare = _number(db, tenant, e164="+61345178006", country="AU", health=99)
+    spare = _number(db, tenant, e164="+61355508006", country="AU", health=99)
     spare.is_spare = True
     db.flush()
 
     assert (
         dialer.select_caller_id(
-            db, tenant_id=tenant.id, provider=Provider.SIGNALWIRE, destination="+61406511984"
+            db, tenant_id=tenant.id, provider=Provider.SIGNALWIRE, destination="+61491570156"
         )
         is None
     )
@@ -483,7 +504,7 @@ def test_terminal_leads_are_never_reclaimed(db, setup):
     for index, status in enumerate(
         (LeadStatus.COMPLETED, LeadStatus.SUPPRESSED, LeadStatus.EXHAUSTED, LeadStatus.CANCELLED)
     ):
-        contact = _contact(db, tenant, external_id=f"C-{index}", e164=f"+6140651198{index}")
+        contact = _contact(db, tenant, external_id=f"C-{index}", e164=MOBILES[index])
         db.add(
             CampaignLead(
                 tenant_id=tenant.id,
@@ -512,7 +533,7 @@ def test_a_vapi_campaign_rotates_between_bridged_numbers(db, setup):
     healthy = PhoneNumber(
         tenant_id=tenant.id,
         provider=Provider.CRAZYTEL,
-        phone_number="+61283193000",
+        phone_number="+61255503000",
         country="AU",
         status=NumberStatus.ACTIVE,
         voice_engine_number_id="vapi-number-1",
@@ -522,7 +543,7 @@ def test_a_vapi_campaign_rotates_between_bridged_numbers(db, setup):
     unbridged = PhoneNumber(
         tenant_id=tenant.id,
         provider=Provider.CRAZYTEL,
-        phone_number="+61283193001",
+        phone_number="+61255503001",
         country="AU",
         status=NumberStatus.ACTIVE,
     )
@@ -530,10 +551,10 @@ def test_a_vapi_campaign_rotates_between_bridged_numbers(db, setup):
     db.flush()
 
     chosen = dialer.select_caller_id(
-        db, tenant_id=tenant.id, destination="+61406511984", bridged_only=True
+        db, tenant_id=tenant.id, destination="+61491570156", bridged_only=True
     )
     assert chosen is not None
-    assert chosen.phone_number == "+61283193000"
+    assert chosen.phone_number == "+61255503000"
 
     # And the engine is addressed by that number's own identifier, so the
     # rotation actually decides what the recipient sees.
@@ -553,7 +574,7 @@ def test_a_vapi_campaign_without_bridged_numbers_keeps_the_organisation_setting(
 
     assert (
         dialer.select_caller_id(
-            db, tenant_id=tenant.id, destination="+61406511984", bridged_only=True
+            db, tenant_id=tenant.id, destination="+61491570156", bridged_only=True
         )
         is None
     )
@@ -568,13 +589,13 @@ def test_a_persons_number_is_never_dialled_by_a_campaign(db, setup):
     from app.models import NumberAssignment
 
     tenant, owner, _ = setup
-    theirs = _number(db, tenant, e164="+61283193000", country="AU")
+    theirs = _number(db, tenant, e164="+61255503000", country="AU")
     theirs.assigned_to_user_id = owner.id
     theirs.assignment_type = NumberAssignment.AGENT.value
     db.flush()
 
     assert dialer.select_caller_id(
-        db, tenant_id=tenant.id, provider=Provider.SIGNALWIRE, destination="+61406511984"
+        db, tenant_id=tenant.id, provider=Provider.SIGNALWIRE, destination="+61491570156"
     ) is None
 
 
@@ -582,14 +603,14 @@ def test_ai_assigned_and_unassigned_numbers_are_the_pool(db, setup):
     from app.models import NumberAssignment
 
     tenant, _, _ = setup
-    pool = _number(db, tenant, e164="+61283193001", country="AU")
+    pool = _number(db, tenant, e164="+61255503001", country="AU")
     pool.assignment_type = NumberAssignment.AI.value
-    unassigned = _number(db, tenant, e164="+61283193002", country="AU")
+    unassigned = _number(db, tenant, e164="+61255503002", country="AU")
     db.flush()
 
     chosen = {
         dialer.select_caller_id(
-            db, tenant_id=tenant.id, provider=Provider.SIGNALWIRE, destination="+61406511984"
+            db, tenant_id=tenant.id, provider=Provider.SIGNALWIRE, destination="+61491570156"
         ).id
     }
     assert chosen <= {pool.id, unassigned.id}

@@ -34,7 +34,7 @@ def number(db, tenant_factory):
     phone = PhoneNumber(
         tenant_id=tenant.id,
         provider=Provider.TWILIO,
-        phone_number=f"+6134517{tenant.id:04d}",
+        phone_number=f"+6135550{tenant.id:04d}",
         country="AU",
     )
     db.add(phone)
@@ -52,7 +52,7 @@ def _add_calls(db, number: PhoneNumber, *, outcome: CallOutcome, count: int, day
                 provider_call_id=f"{number.id}-{outcome.value}-{index}-{days_ago}",
                 from_number_id=number.id,
                 from_number=number.phone_number,
-                to_number="+61406511984",
+                to_number="+61491570156",
                 status=CallStatus.COMPLETED,
                 outcome=outcome,
                 ended_at=ended,
@@ -156,10 +156,10 @@ def test_a_number_far_below_its_organisations_baseline_is_penalised(db, tenant_f
     be wrong for their industry."""
     tenant = tenant_factory()
     good = PhoneNumber(
-        tenant_id=tenant.id, provider=Provider.TWILIO, phone_number="+61345170001"
+        tenant_id=tenant.id, provider=Provider.TWILIO, phone_number="+61355500001"
     )
     bad = PhoneNumber(
-        tenant_id=tenant.id, provider=Provider.TWILIO, phone_number="+61345170002"
+        tenant_id=tenant.id, provider=Provider.TWILIO, phone_number="+61355500002"
     )
     db.add_all([good, bad])
     db.flush()
@@ -279,8 +279,8 @@ def test_a_blocked_call_outcome_records_a_blocking_event(db, number):
         external_id="C-1",
         first_name="Test",
         last_name="Contact",
-        phone_raw="+61406511984",
-        phone_e164="+61406511984",
+        phone_raw="+61491570156",
+        phone_e164="+61491570156",
     )
     db.add(customer)
     db.flush()
@@ -291,7 +291,7 @@ def test_a_blocked_call_outcome_records_a_blocking_event(db, number):
         provider_call_id="blocked-1",
         from_number_id=number.id,
         customer_id=customer.id,
-        to_number="+61406511984",
+        to_number="+61491570156",
         status=CallStatus.FAILED,
         outcome=CallOutcome.CARRIER_BLOCKED,
         ended_at=datetime.now(timezone.utc),

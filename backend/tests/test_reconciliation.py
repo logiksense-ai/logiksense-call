@@ -71,7 +71,7 @@ def world(db, tenant_factory, user_factory):
     number = PhoneNumber(
         tenant_id=tenant.id,
         provider=Provider.SIGNALWIRE,
-        phone_number="+61345178340",
+        phone_number="+61355508340",
         country="AU",
     )
     campaign = Campaign(
@@ -88,8 +88,8 @@ def world(db, tenant_factory, user_factory):
         external_id="C-1",
         first_name="Marcus",
         last_name="Vance",
-        phone_raw="+61406511984",
-        phone_e164="+61406511984",
+        phone_raw="+61491570156",
+        phone_e164="+61491570156",
     )
     db.add_all([number, campaign, customer])
     db.flush()

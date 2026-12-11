@@ -44,7 +44,7 @@ def org(db, tenant_factory, user_factory, monkeypatch):
     billing.get_or_create_wallet(db, tenant_id=tenant.id, user_id=owner.id)
     contact = Customer(
         tenant_id=tenant.id, external_id="C-1", first_name="Marcus", last_name="Vance",
-        phone_raw="+61406511984", phone_e164="+61406511984", status="new",
+        phone_raw="+61491570156", phone_e164="+61491570156", status="new",
     )
     follow_up = Campaign(
         tenant_id=tenant.id, name="Follow-up", provider=Provider.SIGNALWIRE,
@@ -70,7 +70,7 @@ def _rule(db, org, *, event=WebhookEvent.CALL_COMPLETED, conditions=(), action=A
 def _finish_call(db, org, *, reason="voicemail", duration=0):
     call = Call(
         tenant_id=org["tenant"].id, provider=Provider.SIGNALWIRE, provider_call_id=f"auto-{reason}-{duration}",
-        direction=CallDirection.OUTBOUND, customer_id=org["contact"].id, to_number="+61406511984",
+        direction=CallDirection.OUTBOUND, customer_id=org["contact"].id, to_number="+61491570156",
         status=CallStatus.IN_PROGRESS, started_at=datetime.now(timezone.utc),
     )
     db.add(call)
@@ -172,7 +172,7 @@ def test_set_status_and_do_not_call_act_on_the_contact(db, org):
     db.refresh(org["contact"])
     assert org["contact"].status == "left voicemail"
     (suppression,) = db.query(Suppression).all()
-    assert suppression.phone_e164 == "+61406511984"
+    assert suppression.phone_e164 == "+61491570156"
     assert suppression.reason.value == "opt_out"
 
 

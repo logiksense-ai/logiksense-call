@@ -47,7 +47,7 @@ SALES = {
 }
 MANAGER = {
     "label": "Duty manager",
-    "target": "+61406511984",
+    "target": "+61491570156",
     "description": "The caller is upset and asks for a manager.",
     "warm": True,
 }
@@ -81,8 +81,8 @@ def test_a_public_ip_is_accepted():
 
 
 def test_a_phone_number_destination_is_normalised_to_e164():
-    settings = HandoffSettings(destinations=[{**MANAGER, "target": "+61 406 511 984"}])
-    assert settings.destinations[0].target == "+61406511984"
+    settings = HandoffSettings(destinations=[{**MANAGER, "target": "+61 491 570 156"}])
+    assert settings.destinations[0].target == "+61491570156"
 
 
 def test_two_destinations_cannot_share_a_name():
@@ -93,7 +93,7 @@ def test_two_destinations_cannot_share_a_name():
 
 def test_an_operator_transfer_names_exactly_one_target():
     with pytest.raises(ValueError, match="exactly one"):
-        TransferRequest(call_id=1, target_phone="+61406511984", target_sip_uri="sip:1@a.co")
+        TransferRequest(call_id=1, target_phone="+61491570156", target_sip_uri="sip:1@a.co")
     with pytest.raises(ValueError, match="exactly one"):
         TransferRequest(call_id=1)
 
@@ -144,7 +144,7 @@ def test_vapi_renders_a_transfer_tool_with_one_destination_each():
         "transferPlan": {"mode": "blind-transfer"},
     }
     assert number["type"] == "number"
-    assert number["number"] == "+61406511984"
+    assert number["number"] == "+61491570156"
     # Warm asks the engine to summarise the conversation to whoever answers.
     assert number["transferPlan"] == {
         "mode": "warm-transfer-say-summary",
@@ -178,9 +178,9 @@ def test_a_document_without_a_handoff_has_no_functions():
 
 
 def test_twilio_dials_a_sip_address_as_an_element_not_a_string():
-    xml = markup.VoiceResponse().dial_sip("sip:2001@pbx.example.com", caller_id="+61345178340").to_xml()
+    xml = markup.VoiceResponse().dial_sip("sip:2001@pbx.example.com", caller_id="+61355508340").to_xml()
     assert "<Sip>sip:2001@pbx.example.com</Sip>" in xml
-    assert 'callerId="+61345178340"' in xml
+    assert 'callerId="+61355508340"' in xml
 
 
 def test_twilio_refuses_a_sip_address_with_parameters_at_the_markup_boundary():
@@ -372,7 +372,7 @@ def test_an_agent_handoff_is_recorded_once_with_nobody_as_the_actor(db, tenant):
         tenant_id=tenant.id,
         provider=Provider.VAPI,
         provider_call_id="call-9",
-        to_number="+61406511984",
+        to_number="+61491570156",
         status=CallStatus.IN_PROGRESS,
     )
     db.add(call)

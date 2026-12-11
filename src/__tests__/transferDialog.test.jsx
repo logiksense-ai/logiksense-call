@@ -28,7 +28,7 @@ import {
 import TransferDialog from '../components/calls/TransferDialog';
 
 const SALES = { label: 'Sales team', target: 'sip:sales@pbx.example.com', description: 'pricing', warm: false };
-const MANAGER = { label: 'Duty manager', target: '+61406511984', description: 'angry', warm: true };
+const MANAGER = { label: 'Duty manager', target: '+61491570156', description: 'angry', warm: true };
 
 function open(props = {}) {
   return render(
@@ -59,7 +59,7 @@ describe('presets', () => {
   it('a preset fills the target and, for a warm destination, the mode', async () => {
     open();
     await userEvent.click(await screen.findByRole('button', { name: 'Duty manager' }));
-    expect(screen.getByLabelText('Phone number')).toHaveValue('+61406511984');
+    expect(screen.getByLabelText('Phone number')).toHaveValue('+61491570156');
     expect(screen.getByLabelText('Transfer mode')).toHaveValue('warm');
   });
 });

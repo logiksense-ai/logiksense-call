@@ -218,7 +218,7 @@ def _held_call(db, tenant, *, ended_days_ago: int, key: str) -> Call:
     from app.services import calls as call_service
 
     call = call_service.create_call(
-        db, tenant_id=tenant.id, provider=Provider.PLATFORM, to_number="+61400111222", from_number=None
+        db, tenant_id=tenant.id, provider=Provider.PLATFORM, to_number="+61491570110", from_number=None
     )
     call.ended_at = datetime.now(timezone.utc) - timedelta(days=ended_days_ago)
     call.recording_key = key

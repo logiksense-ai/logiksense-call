@@ -159,7 +159,7 @@ describe('money', () => {
 
   it('shows the setup fee beside the monthly fee', async () => {
     numbersApi.available.mockResolvedValue([
-      { phone_number: '+61283193000', friendly_name: '', locality: 'Sydney', region: 'NSW', country: 'AU', monthly_cost: 7.95, capabilities: { number_type: 'geographic', setup_fee: 15 } },
+      { phone_number: '+61255503000', friendly_name: '', locality: 'Sydney', region: 'NSW', country: 'AU', monthly_cost: 7.95, capabilities: { number_type: 'geographic', setup_fee: 15 } },
     ]);
 
     await openBuyDialog();
@@ -171,7 +171,7 @@ describe('money', () => {
   it('keeps a bought-but-unconnected number visible and offers Connect', async () => {
     numbersApi.list.mockResolvedValue({
       items: [
-        { id: 7, phone_number: '+61283193000', provider: 'crazytel', country: 'AU', status: 'active', is_spare: false, assigned_to_user_id: null, assignment_type: null, bridged: false, inbound_policy: 'ai', health: null },
+        { id: 7, phone_number: '+61255503000', provider: 'crazytel', country: 'AU', status: 'active', is_spare: false, assigned_to_user_id: null, assignment_type: null, bridged: false, inbound_policy: 'ai', health: null },
       ],
       total: 1, limit: 25, offset: 0,
     });
@@ -186,16 +186,16 @@ describe('money', () => {
 
   it('says a purchase is bought but not connected instead of closing quietly', async () => {
     numbersApi.available.mockResolvedValue([
-      { phone_number: '+61283193000', friendly_name: '', locality: 'Sydney', region: 'NSW', country: 'AU', monthly_cost: 7.95, capabilities: {} },
+      { phone_number: '+61255503000', friendly_name: '', locality: 'Sydney', region: 'NSW', country: 'AU', monthly_cost: 7.95, capabilities: {} },
     ]);
     numbersApi.purchase.mockResolvedValue({
-      id: 7, phone_number: '+61283193000', provider: 'crazytel', bridged: false,
+      id: 7, phone_number: '+61255503000', provider: 'crazytel', bridged: false,
       connection_issue: 'Vapi rejected the trunk credential.',
     });
 
     await openBuyDialog();
     await userEvent.click(screen.getByRole('button', { name: /Search available numbers/i }));
-    await userEvent.click(await screen.findByText('+61 2 8319 3000'));
+    await userEvent.click(await screen.findByText('+61 2 5550 3000'));
     await userEvent.click(screen.getByRole('button', { name: /^Buy \+61/ }));
 
     expect(await screen.findByText(/bought but not connected yet/i)).toBeInTheDocument();
@@ -205,7 +205,7 @@ describe('money', () => {
 
 describe('number detail for a transport-only carrier', () => {
   const row = (bridged) => ({
-    id: 7, phone_number: '+61370369710', provider: 'crazytel', country: 'AU', locality: 'Melbourne',
+    id: 7, phone_number: '+61370109710', provider: 'crazytel', country: 'AU', locality: 'Melbourne',
     status: 'active', is_spare: false, assigned_to_user_id: null, assignment_type: null,
     bridged, inbound_policy: 'ai', health: null,
   });
@@ -214,7 +214,7 @@ describe('number detail for a transport-only carrier', () => {
     numbersApi.list.mockResolvedValue({ items: [row(true)], total: 1, limit: 25, offset: 0 });
 
     renderPage();
-    await screen.findByText('+61 3 7036 9710');
+    await screen.findByText('+61 3 7010 9710');
     await userEvent.click(screen.getByRole('button', { name: /Details/i }));
 
     expect(await screen.findByText(/Connected to the voice engine/i)).toBeInTheDocument();
@@ -226,7 +226,7 @@ describe('number detail for a transport-only carrier', () => {
     numbersApi.connect.mockResolvedValue({});
 
     renderPage();
-    await screen.findByText('+61 3 7036 9710');
+    await screen.findByText('+61 3 7010 9710');
     await userEvent.click(screen.getByRole('button', { name: /Details/i }));
 
     const dialog = await screen.findByRole('dialog');
@@ -240,7 +240,7 @@ describe('registration gate', () => {
   it('blocks buying and says where to register when the carrier requires it', async () => {
     numbersApi.capabilities.mockResolvedValue({ ...CRAZYTEL, registered: false });
     numbersApi.available.mockResolvedValue([
-      { phone_number: '+61283193000', friendly_name: '', locality: 'Sydney', region: 'NSW', country: 'AU', monthly_cost: 4.95, capabilities: {} },
+      { phone_number: '+61255503000', friendly_name: '', locality: 'Sydney', region: 'NSW', country: 'AU', monthly_cost: 4.95, capabilities: {} },
     ]);
 
     await openBuyDialog();
@@ -250,19 +250,19 @@ describe('registration gate', () => {
     ).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: /Search available numbers/i }));
-    await userEvent.click(await screen.findByText('+61 2 8319 3000'));
+    await userEvent.click(await screen.findByText('+61 2 5550 3000'));
 
     expect(screen.getByRole('button', { name: /^Buy \+61/ })).toBeDisabled();
   });
 
   it('allows buying once registered', async () => {
     numbersApi.available.mockResolvedValue([
-      { phone_number: '+61283193000', friendly_name: '', locality: 'Sydney', region: 'NSW', country: 'AU', monthly_cost: 4.95, capabilities: { number_type: 'geographic' } },
+      { phone_number: '+61255503000', friendly_name: '', locality: 'Sydney', region: 'NSW', country: 'AU', monthly_cost: 4.95, capabilities: { number_type: 'geographic' } },
     ]);
 
     await openBuyDialog();
     await userEvent.click(await screen.findByRole('button', { name: /Search available numbers/i }));
-    await userEvent.click(await screen.findByText('+61 2 8319 3000'));
+    await userEvent.click(await screen.findByText('+61 2 5550 3000'));
 
     expect(screen.queryByText(/must be registered to a service address/i)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Buy \+61/ })).toBeEnabled();

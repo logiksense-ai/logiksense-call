@@ -37,8 +37,8 @@ def two_tenants(db, tenant_factory, user_factory):
                 external_id=external_id,
                 first_name="Test",
                 last_name="Contact",
-                phone_raw="+61406511984",
-                phone_e164="+61406511984",
+                phone_raw="+61491570156",
+                phone_e164="+61491570156",
             )
         )
     db.add(Campaign(tenant_id=alpha.id, name="Alpha campaign", provider=Provider.VAPI))

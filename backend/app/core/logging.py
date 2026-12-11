@@ -11,7 +11,7 @@ Two mechanisms, because either alone is insufficient:
 * A filter that scrubs anything matching a phone number, email address or
   bearer-style token from every record, catching the call sites that forget.
 
-Phone numbers are logged as a masked form (``+614····984``) rather than dropped
+Phone numbers are logged as a masked form (``+614····156``) rather than dropped
 entirely, so an engineer can still correlate a log line with a specific call
 without the log holding a dialable number.
 """
@@ -64,7 +64,7 @@ REDACTED = "[redacted]"
 
 
 def mask_phone(number: Optional[str]) -> str:
-    """``+61406511984`` -> ``+614····984``. Correlatable, not dialable."""
+    """``+61491570156`` -> ``+614····156``. Correlatable, not dialable."""
     value = (number or "").strip()
     if len(value) < 7:
         return REDACTED

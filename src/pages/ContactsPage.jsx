@@ -426,7 +426,10 @@ function EditContactDialog({ contact, onClose, onSaved }) {
               onChange={(event) => setForm({ ...form, email: event.target.value })}
             />
           </Field>
-          <Field label="Timezone" hint="Where the contact is. Calls are timed to it.">
+          <Field
+            label="State or time zone"
+            hint="Where the contact lives, such as NSW or Australia/Perth. Calls are timed to it."
+          >
             <Input
               value={value('timezone')}
               placeholder="Australia/Sydney"
@@ -546,7 +549,7 @@ function ImportDialog({ open, onClose, onImported }) {
           <Field
             label="File"
             required
-            hint="Needs a first name and a phone number column. Customer ID, last name, email, address and timezone are used when present."
+            hint="Needs a first name and a phone number column. Customer ID, last name, email, address and state or time zone are used when present."
           >
             <input
               ref={fileRef}

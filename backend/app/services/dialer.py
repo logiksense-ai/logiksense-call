@@ -35,6 +35,7 @@ from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.errors import PaymentRequiredError, ProviderError
+from app.core.places import zone_from_place
 from app.models.calling import Call, Campaign, CampaignLead
 from app.models.crm import Customer, Suppression
 from app.models.enums import (
@@ -52,6 +53,7 @@ from app.models.tenancy import TenantSettings
 from app.providers.base import AgentSpec
 from app.schemas.models import CampaignOut
 from app.services import (
+    calling_law,
     processes as process_service,
     billing,
     calls as call_service,
@@ -79,6 +81,16 @@ class SkipReason:
     NO_PHONE = "The contact has no valid phone number."
     SUPPRESSED = "This number is on your do-not-call list."
     OUTSIDE_WINDOW = "Outside the campaign's calling hours for this contact."
+    OUTSIDE_LAWFUL_HOURS = "Outside the hours the law allows for calling this contact."
+    OUTSIDE_LAWFUL_HOURS_UNPLACED = (
+        "Outside the hours the law allows for calling this contact. Their state "
+        "or time zone isn't known, so only hours lawful everywhere their number "
+        "could be are used; adding it widens them."
+    )
+    NEVER_LAWFUL = (
+        "The campaign's calling days and hours never fall inside the hours the "
+        "law allows for this contact."
+    )
     NO_CALLER_ID = "No healthy caller ID is available for this destination."
     NO_CREDIT = "Not enough credit to place the call."
     NO_AGENT = "The campaign has no agent configured."
@@ -103,37 +115,53 @@ class DialResult:
 
 
 # ------------------------------------------------------------ calling window
-def contact_timezone(customer: Customer, campaign: Campaign) -> ZoneInfo:
-    """The recipient's local timezone.
+#: How far ahead to look for the next moment a contact may be called. Covers
+#: the longest run of holidays and weekends with any one day still allowed.
+OPENING_HORIZON_DAYS = 15
 
-    Preference order: a timezone stored on the contact, then the zone
+
+def utcnow() -> datetime:
+    """The dialer's clock; one place for tests to pin it."""
+    return datetime.now(timezone.utc)
+
+
+def contact_timezone(customer: Customer, campaign: Campaign) -> ZoneInfo:
+    """The recipient's local timezone, for the campaign's own hours.
+
+    Preference order: a timezone or state stored on the contact, then the zone
     libphonenumber associates with their number, then the campaign default.
     Deriving it from the number is what makes the calling window meaningful for
     an imported list that carries no timezone column — the alternative is
     applying the operator's own hours to someone eight zones away.
     """
-    for candidate in (customer.timezone, _timezone_from_number(customer.phone_e164)):
+    candidates = (
+        zone_from_place(customer.timezone),
+        _timezone_from_number(customer.phone_e164, prefer=campaign.default_timezone),
+        campaign.default_timezone,
+    )
+    for candidate in candidates:
         if not candidate:
             continue
         try:
             return ZoneInfo(candidate)
         except (ZoneInfoNotFoundError, ValueError):
             continue
-    try:
-        return ZoneInfo(campaign.default_timezone or "UTC")
-    except (ZoneInfoNotFoundError, ValueError):
-        return ZoneInfo("UTC")
+    return ZoneInfo("UTC")
 
 
-def _timezone_from_number(e164: Optional[str]) -> Optional[str]:
+def _timezone_from_number(e164: Optional[str], *, prefer: Optional[str] = None) -> Optional[str]:
     if not e164:
         return None
     try:
         zones = phone_timezone.time_zones_for_number(phonenumbers.parse(e164, None))
     except Exception:
         return None
-    # A number can map to several zones (the US in particular); the first is
-    # the most populous and is a better guess than the operator's own zone.
+    # A mobile maps to every zone in its country. The campaign's own zone,
+    # when it is one of them, is a better guess than the first in the list.
+    if prefer and prefer in zones:
+        return prefer
+    # Otherwise the first is the most populous and is a better guess than the
+    # operator's own zone.
     for zone in zones:
         if zone and zone != "Etc/Unknown":
             return zone
@@ -160,18 +188,9 @@ def calling_days(campaign: Campaign) -> list[int]:
     return [int(day) for day in campaign.calling_days]
 
 
-def within_calling_window(
-    campaign: Campaign, customer: Customer, *, now: Optional[datetime] = None
-) -> bool:
-    """Is it an acceptable local time to call this contact?"""
-    moment = (now or datetime.now(timezone.utc)).astimezone(
-        contact_timezone(customer, campaign)
-    )
-
-    allowed_days = calling_days(campaign)
-    if moment.isoweekday() not in allowed_days:
+def _in_campaign_hours(campaign: Campaign, moment: datetime) -> bool:
+    if moment.isoweekday() not in calling_days(campaign):
         return False
-
     start, end = campaign.calling_window_start, campaign.calling_window_end
     local = moment.time()
     if start <= end:
@@ -180,33 +199,76 @@ def within_calling_window(
     return local >= start or local < end
 
 
+def window_block(
+    campaign: Campaign, customer: Customer, *, now: Optional[datetime] = None
+) -> Optional[str]:
+    """Why this contact cannot be called now, or ``None`` when they can.
+
+    Two independent gates: the campaign's own hours in the contact's zone,
+    and the law's hours wherever the contact may live. The second is not a
+    setting; no campaign configuration opens it.
+    """
+    moment = now or utcnow()
+    if not calling_days(campaign):
+        return SkipReason.NO_CALLING_DAYS
+    if not _in_campaign_hours(campaign, moment.astimezone(contact_timezone(customer, campaign))):
+        return SkipReason.OUTSIDE_WINDOW
+    zones = calling_law.residence_zones(customer.phone_e164, customer.timezone)
+    if not calling_law.lawful_at(moment, zones):
+        if zone_from_place(customer.timezone):
+            return SkipReason.OUTSIDE_LAWFUL_HOURS
+        return SkipReason.OUTSIDE_LAWFUL_HOURS_UNPLACED
+    return None
+
+
+def within_calling_window(
+    campaign: Campaign, customer: Customer, *, now: Optional[datetime] = None
+) -> bool:
+    """Is it an acceptable local time to call this contact?"""
+    return window_block(campaign, customer, now=now) is None
+
+
+def next_lawful_opening(
+    campaign: Campaign, customer: Customer, *, now: Optional[datetime] = None
+) -> Optional[datetime]:
+    """The next moment, in UTC, at which this contact may be called, or
+    ``None`` when the campaign's days and hours never allow it.
+
+    The opening of an overlap of windows is always the opening of one of
+    them, so only those instants need checking: the campaign's start in the
+    contact's zone and the law's start in each zone they may live in.
+    """
+    moment = now or utcnow()
+    if not calling_days(campaign):
+        return None
+    zone = contact_timezone(customer, campaign)
+    first = moment.astimezone(zone).date()
+    candidates = [
+        datetime.combine(first + timedelta(days=offset), campaign.calling_window_start, tzinfo=zone)
+        for offset in range(OPENING_HORIZON_DAYS + 1)
+    ]
+    law_zones = calling_law.residence_zones(customer.phone_e164, customer.timezone)
+    if law_zones:
+        candidates += calling_law.lawful_openings(moment, law_zones, days=OPENING_HORIZON_DAYS)
+    for candidate in sorted(c for c in candidates if c > moment):
+        if window_block(campaign, customer, now=candidate) is None:
+            return candidate.astimezone(timezone.utc)
+    return None
+
+
 def next_window_opening(
     campaign: Campaign, customer: Customer, *, now: Optional[datetime] = None
 ) -> datetime:
-    """When this contact may next be called, in UTC.
+    """When to look at this contact again, in UTC.
 
     Used to schedule the lead rather than re-checking it every poll, which
-    would otherwise spin the worker on contacts it cannot call for hours.
+    would otherwise spin the worker on contacts it cannot call for hours. A
+    campaign that never opens is looked at again tomorrow, so the lead
+    resumes on its own once its days or hours are changed.
     """
-    zone = contact_timezone(customer, campaign)
-    moment = (now or datetime.now(timezone.utc)).astimezone(zone)
-    allowed_days = calling_days(campaign)
-    if not allowed_days:
-        # No day will ever open. Re-checked tomorrow rather than never, so the
-        # lead resumes on its own if a day is switched back on.
-        return (moment + timedelta(days=1)).astimezone(timezone.utc)
-
-    for offset in range(0, 8):
-        day = (moment + timedelta(days=offset)).date()
-        candidate_day = datetime.combine(day, campaign.calling_window_start, tzinfo=zone)
-        if candidate_day.isoweekday() not in allowed_days:
-            continue
-        if candidate_day > moment:
-            return candidate_day.astimezone(timezone.utc)
-        # Today's window may still be open later today only if we are before it.
-        if offset == 0 and moment.time() < campaign.calling_window_start:
-            return candidate_day.astimezone(timezone.utc)
-    return (moment + timedelta(days=1)).astimezone(timezone.utc)
+    moment = now or utcnow()
+    opening = next_lawful_opening(campaign, customer, now=moment)
+    return opening or (moment + timedelta(days=1)).astimezone(timezone.utc)
 
 
 # ------------------------------------------------------------ caller-ID choice
@@ -534,20 +596,22 @@ async def dial_lead(db: Session, *, lead: CampaignLead, campaign: Campaign) -> b
         release_lead(db, lead, status=LeadStatus.SUPPRESSED, reason=SkipReason.SUPPRESSED)
         return False
 
-    if not within_calling_window(campaign, customer):
+    blocked = window_block(campaign, customer)
+    if blocked:
+        opening = next_lawful_opening(campaign, customer)
         release_lead(
             db,
             lead,
             status=LeadStatus.PENDING,
-            # A campaign with no days at all is a configuration mistake, not a
-            # contact who is asleep; saying which one it is saves the operator
-            # waiting for a window that is never going to open.
+            # A campaign whose hours never open is a configuration mistake,
+            # not a contact who is asleep; saying which one it is saves the
+            # operator waiting for a window that is never going to open.
             reason=(
-                SkipReason.OUTSIDE_WINDOW
-                if calling_days(campaign)
-                else SkipReason.NO_CALLING_DAYS
+                blocked
+                if opening is not None or blocked == SkipReason.NO_CALLING_DAYS
+                else SkipReason.NEVER_LAWFUL
             ),
-            retry_at=next_window_opening(campaign, customer),
+            retry_at=opening or next_window_opening(campaign, customer),
         )
         return False
 

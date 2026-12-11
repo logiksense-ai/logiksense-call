@@ -121,7 +121,7 @@ def org(api, twilio):
     agent = User(
         tenant_id=tenant.id, email="sam@human.example",
         password_hash=hash_password("Thunder-Valley-42"), full_name="Sam Rivera",
-        role=Role.AGENT, is_active=True, device=UserDevice.PHONE, phone_e164="+61411222333",
+        role=Role.AGENT, is_active=True, device=UserDevice.PHONE, phone_e164="+61491570006",
     )
     other = User(
         tenant_id=tenant.id, email="lee@human.example",
@@ -132,26 +132,26 @@ def org(api, twilio):
     db.flush()
     db.add(TenantSettings(tenant_id=tenant.id, webhook_secret=encrypt_secret("unused")))
     mine = PhoneNumber(
-        tenant_id=tenant.id, provider=Provider.TWILIO, phone_number="+61345178341", country="AU",
+        tenant_id=tenant.id, provider=Provider.TWILIO, phone_number="+61355508341", country="AU",
         status=NumberStatus.ACTIVE, assigned_to_user_id=agent.id,
         assignment_type=NumberAssignment.AGENT.value, inbound_policy=NumberInboundPolicy.PERSON,
     )
     shared = PhoneNumber(
-        tenant_id=tenant.id, provider=Provider.TWILIO, phone_number="+61345178342", country="AU",
+        tenant_id=tenant.id, provider=Provider.TWILIO, phone_number="+61355508342", country="AU",
         status=NumberStatus.ACTIVE,
     )
     lees = PhoneNumber(
-        tenant_id=tenant.id, provider=Provider.TWILIO, phone_number="+61345178343", country="AU",
+        tenant_id=tenant.id, provider=Provider.TWILIO, phone_number="+61355508343", country="AU",
         status=NumberStatus.ACTIVE, assigned_to_user_id=other.id, assignment_type=NumberAssignment.AGENT.value,
     )
     crazytel = PhoneNumber(
-        tenant_id=tenant.id, provider=Provider.CRAZYTEL, phone_number="+61370369710", country="AU",
+        tenant_id=tenant.id, provider=Provider.CRAZYTEL, phone_number="+61370109710", country="AU",
         status=NumberStatus.ACTIVE,
     )
     db.add_all([mine, shared, lees, crazytel])
     customer = Customer(
         tenant_id=tenant.id, external_id="c-1", first_name="Priya", last_name="Nair",
-        phone_raw="+61406511984", phone_e164="+61406511984", phone_country="AU", source="import", status="new",
+        phone_raw="+61491570156", phone_e164="+61491570156", phone_country="AU", source="import", status="new",
     )
     db.add(customer)
     db.flush()
@@ -176,8 +176,8 @@ def test_a_device_is_validated_before_it_can_be_chosen(db, tenant_factory, user_
     with pytest.raises(ValidationError, match="SIP address"):
         human_calls.set_device(user, device=UserDevice.SIP, phone=None, sip=None, region="AU")
 
-    human_calls.set_device(user, device=UserDevice.PHONE, phone="0411 222 333", sip=None, region="AU")
-    assert (user.device, user.phone_e164) == (UserDevice.PHONE, "+61411222333")
+    human_calls.set_device(user, device=UserDevice.PHONE, phone="0491 570 006", sip=None, region="AU")
+    assert (user.device, user.phone_e164) == (UserDevice.PHONE, "+61491570006")
 
     human_calls.set_device(user, device=UserDevice.SIP, phone=None, sip="sip:2001@pbx.example.com", region=None)
     assert human_calls.device_target(user).address == "sip:2001@pbx.example.com"
@@ -192,14 +192,14 @@ def test_a_device_is_validated_before_it_can_be_chosen(db, tenant_factory, user_
 def test_a_person_can_change_their_own_device_and_only_they_see_the_number(api, org):
     auth = _login(api.client)
     me = api.client.get("/api/v1/auth/me", headers=auth).json()
-    assert (me["device"], me["phone_e164"]) == ("phone", "+61411222333")
+    assert (me["device"], me["phone_e164"]) == ("phone", "+61491570006")
 
     response = api.client.patch(
         "/api/v1/auth/me", headers=auth, json={"device": "sip", "sip_uri": "sip:2001@pbx.example.com"}
     )
     assert response.status_code == 200, response.text
     assert response.json()["device"] == "sip"
-    assert response.json()["phone_e164"] == "+61411222333", "the phone is kept for later"
+    assert response.json()["phone_e164"] == "+61491570006", "the phone is kept for later"
 
     refused = api.client.patch("/api/v1/auth/me", headers=auth, json={"device": "phone", "phone": "not a number"})
     assert refused.status_code == 422
@@ -213,23 +213,23 @@ def test_a_person_can_change_their_own_device_and_only_they_see_the_number(api, 
 def test_an_agents_own_number_ranks_first_and_a_colleagues_is_refused(org):
     db, agent = org.db, org.agent
 
-    chosen = dialer.select_caller_id(db, tenant_id=org.tenant.id, provider=Provider.TWILIO, destination="+61406511984", for_user_id=agent.id)
+    chosen = dialer.select_caller_id(db, tenant_id=org.tenant.id, provider=Provider.TWILIO, destination="+61491570156", for_user_id=agent.id)
     assert chosen.id == org.mine.id
 
     # Without a person, a person's number is not in the pool at all.
-    pool = dialer.select_caller_id(db, tenant_id=org.tenant.id, provider=Provider.TWILIO, destination="+61406511984")
+    pool = dialer.select_caller_id(db, tenant_id=org.tenant.id, provider=Provider.TWILIO, destination="+61491570156")
     assert pool.id == org.shared.id
 
-    assert human_calls.caller_id_for(db, agent=agent, destination="+61406511984", number_id=org.shared.id).id == org.shared.id
+    assert human_calls.caller_id_for(db, agent=agent, destination="+61491570156", number_id=org.shared.id).id == org.shared.id
     with pytest.raises(ValidationError, match="colleague"):
-        human_calls.caller_id_for(db, agent=agent, destination="+61406511984", number_id=org.lees.id)
+        human_calls.caller_id_for(db, agent=agent, destination="+61491570156", number_id=org.lees.id)
     with pytest.raises(ValidationError, match="not available"):
-        human_calls.caller_id_for(db, agent=agent, destination="+61406511984", number_id=999_999)
+        human_calls.caller_id_for(db, agent=agent, destination="+61491570156", number_id=999_999)
 
 
 def test_caller_ids_offered_to_a_person_are_on_the_human_carrier_only(api, org):
     body = api.client.get("/api/v1/telephony/caller-ids", headers=_login(api.client)).json()
-    assert [item["phone_number"] for item in body] == ["+61345178341", "+61345178342"]
+    assert [item["phone_number"] for item in body] == ["+61355508341", "+61355508342"]
 
 
 # ================================================================ outbound
@@ -240,13 +240,13 @@ def test_calling_yourself_rings_your_device_first_from_the_business_number(api, 
     body = response.json()
     assert body["kind"] == "human"
     assert body["status"] == "ringing"
-    assert body["from_number"] == "+61345178341", "the agent's own number"
-    assert body["to_number"] == "+61406511984"
+    assert body["from_number"] == "+61355508341", "the agent's own number"
+    assert body["to_number"] == "+61491570156"
     assert body["provider_call_id"] is None, "the customer is not dialled until the agent accepts"
 
     leg = twilio.created[0]
-    assert leg["to"] == "+61411222333", "the agent's mobile"
-    assert leg["from"] == "+61345178341"
+    assert leg["to"] == "+61491570006", "the agent's mobile"
+    assert leg["from"] == "+61355508341"
     assert "Press 1 to accept" in leg["twiml"] and "Priya Nair" in leg["twiml"]
     assert leg["status_callback"] == f"{PUBLIC}/api/v1/webhooks/voice/human/{body['id']}/agent-status"
     assert leg["timeout"] == settings.human_call_ring_timeout_seconds
@@ -268,8 +268,8 @@ def test_accepting_dials_the_customer_into_the_recorded_conference(api, org, twi
     assert f"/voice/human/{call_id}/recording" in accepted.text
 
     customer_leg = twilio.created[1]
-    assert customer_leg["to"] == "+61406511984"
-    assert customer_leg["from"] == "+61345178341"
+    assert customer_leg["to"] == "+61491570156"
+    assert customer_leg["from"] == "+61355508341"
     assert "<Conference" in customer_leg["twiml"] and 'endConferenceOnExit="true"' in customer_leg["twiml"]
     assert customer_leg["status_callback"] == f"{PUBLIC}/api/v1/webhooks/voice/status"
 
@@ -302,7 +302,7 @@ def test_accepting_dials_the_customer_into_the_recorded_conference(api, org, twi
 
 def test_an_agent_who_does_not_pick_up_is_a_cancelled_refunded_call(api, org, twilio):
     auth = _login(api.client)
-    call_id = api.client.post("/api/v1/calls/human", headers=auth, json={"phone": "0406 511 984", "country": "AU"}).json()["id"]
+    call_id = api.client.post("/api/v1/calls/human", headers=auth, json={"phone": "0491 570 156", "country": "AU"}).json()["id"]
 
     _signed_post(api.client, f"/api/v1/webhooks/voice/human/{call_id}/agent-status", {"CallSid": "CA-1", "CallStatus": "no-answer"})
 
@@ -345,7 +345,7 @@ def test_a_browser_device_is_bridged_without_a_key_press(api, org, twilio):
 
     accepted = _signed_post(api.client, f"/api/v1/webhooks/voice/human/{call_id}/accept", {"CallSid": "CA-1"})
     assert "<Conference" in accepted.text
-    assert twilio.created[1]["to"] == "+61406511984"
+    assert twilio.created[1]["to"] == "+61491570156"
 
 
 def test_ending_from_the_platform_hangs_up_both_legs(api, org, twilio):
@@ -364,7 +364,7 @@ def test_ending_from_the_platform_hangs_up_both_legs(api, org, twilio):
 def test_the_guards_of_an_ai_call_apply_to_a_human_one(api, org, twilio):
     from app.models import Suppression
 
-    org.db.add(Suppression(tenant_id=org.tenant.id, phone_e164="+61406511984"))
+    org.db.add(Suppression(tenant_id=org.tenant.id, phone_e164="+61491570156"))
     org.db.commit()
     auth = _login(api.client)
     blocked = api.client.post("/api/v1/calls/human", headers=auth, json={"contact_id": org.customer.id})
@@ -396,7 +396,7 @@ def test_a_carrier_refusal_to_ring_the_agent_leaves_a_cancelled_refunded_row(api
 
 # ================================================================= inbound
 def test_an_inbound_call_for_a_person_rings_their_device_and_is_recorded(api, org, twilio):
-    form = {"To": "+61345178341", "From": "+61406511984", "CallSid": "CA-in-1"}
+    form = {"To": "+61355508341", "From": "+61491570156", "CallSid": "CA-in-1"}
     response = _signed_post(api.client, "/api/v1/webhooks/voice/inbound", form)
     assert response.status_code == 200, response.text
     assert "<Conference" in response.text and 'startConferenceOnEnter="false"' in response.text
@@ -404,9 +404,9 @@ def test_an_inbound_call_for_a_person_rings_their_device_and_is_recorded(api, or
     assert "<Client>" not in response.text
 
     agent_leg = twilio.created[0]
-    assert agent_leg["to"] == "+61411222333"
-    assert agent_leg["from"] == "+61345178341", "our number: the carrier will not present a stranger's"
-    assert "Press 1 to accept" in agent_leg["twiml"] and "+61 406 511 984" in agent_leg["twiml"]
+    assert agent_leg["to"] == "+61491570006"
+    assert agent_leg["from"] == "+61355508341", "our number: the carrier will not present a stranger's"
+    assert "Press 1 to accept" in agent_leg["twiml"] and "+61 491 570 156" in agent_leg["twiml"]
 
     org.db.expire_all()
     call = org.db.query(Call).filter(Call.provider_call_id == "CA-in-1").one()
@@ -420,7 +420,7 @@ def test_an_inbound_call_for_a_person_rings_their_device_and_is_recorded(api, or
 
 
 def test_an_unanswered_inbound_call_tells_the_caller_and_is_not_a_conversation(api, org, twilio):
-    _signed_post(api.client, "/api/v1/webhooks/voice/inbound", {"To": "+61345178341", "From": "+61406511984", "CallSid": "CA-in-2"})
+    _signed_post(api.client, "/api/v1/webhooks/voice/inbound", {"To": "+61355508341", "From": "+61491570156", "CallSid": "CA-in-2"})
     org.db.expire_all()
     call = org.db.query(Call).filter(Call.provider_call_id == "CA-in-2").one()
 
@@ -441,7 +441,7 @@ def test_an_inbound_call_for_a_person_with_no_device_set_is_answered_honestly(ap
     org.agent.device = UserDevice.SIP
     org.agent.sip_uri = None
     org.db.commit()
-    response = _signed_post(api.client, "/api/v1/webhooks/voice/inbound", {"To": "+61345178341", "From": "+61406511984", "CallSid": "CA-in-3"})
+    response = _signed_post(api.client, "/api/v1/webhooks/voice/inbound", {"To": "+61355508341", "From": "+61491570156", "CallSid": "CA-in-3"})
     assert response.status_code == 200
     assert "nobody is available" in response.text
     assert twilio.created == []
@@ -475,7 +475,7 @@ def test_ringing_your_device_uses_a_number_you_may_call_from(api, org, twilio):
     response = api.client.post("/api/v1/telephony/device/test", headers=auth)
     assert response.status_code == 200, response.text
     leg = twilio.created[0]
-    assert leg["to"] == "+61411222333" and leg["from"] == "+61345178341"
+    assert leg["to"] == "+61491570006" and leg["from"] == "+61355508341"
     assert "Human Co" in leg["twiml"] and "<Hangup" in leg["twiml"]
 
     org.agent.device = UserDevice.BROWSER
@@ -504,7 +504,7 @@ async def test_polling_asks_the_conference_engine_about_a_human_call(db, tenant_
     tenant = tenant_factory()
     user = user_factory(tenant, Role.AGENT)
     call = Call(
-        tenant_id=tenant.id, provider=Provider.TWILIO, kind=CallKind.HUMAN, to_number="+61406511984",
+        tenant_id=tenant.id, provider=Provider.TWILIO, kind=CallKind.HUMAN, to_number="+61491570156",
         provider_call_id="CA-poll", status=CallStatus.RINGING, initiated_by_user_id=user.id,
     )
     db.add(call)
@@ -520,7 +520,7 @@ def test_calling_your_own_device_is_refused_before_anything_rings(api, org, twil
     the platform rang them as the agent and would then have rung the same
     phone as the customer."""
     auth = _login(api.client)
-    response = api.client.post("/api/v1/calls/human", headers=auth, json={"phone": "+61411222333"})
+    response = api.client.post("/api/v1/calls/human", headers=auth, json={"phone": "+61491570006"})
     assert response.status_code == 422
     assert "your own phone" in response.json()["error"]["message"]
     assert twilio.created == []

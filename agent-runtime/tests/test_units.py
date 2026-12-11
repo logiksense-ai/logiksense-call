@@ -46,12 +46,12 @@ def _document(**overrides) -> dict:
             "first_message": "Hi Mia, it's Harbour Dental.",
             "context": {"first_name": "Mia"},
             "voice": {"voice_id": "voice123", "language": "en-AU", "stability": 0.5, "similarity_boost": 0.7},
-            "handoff": [{"label": "Front desk", "target": "+61291234567", "description": "When they want a person."}],
+            "handoff": [{"label": "Front desk", "target": "+61255504567", "description": "When they want a person."}],
             "capture": [{"key": "confirmed", "label": "Confirmed", "type": "yes_no"}],
             "process_id": 7,
         },
         "dial": {
-            "to": "+61400111222", "from": "+61291234567",
+            "to": "+61491570110", "from": "+61255504567",
             "trunk": {"kind": "carrier", "hostname": "sip.crazytel.net.au", "username": "u", "password": "p"},
             "ringing_timeout_seconds": 25,
         },
@@ -80,7 +80,7 @@ def test_a_job_is_read_in_full():
     assert job.kind == "outbound" and job.is_phone_call and job.max_duration_seconds == 900
     assert job.agent.voice.language == "en-AU" and job.agent.process_id == 7
     assert job.dial.trunk.kind == "carrier" and job.dial.ringing_timeout_seconds == 25
-    assert job.agent.handoff[0].transfer_uri == "tel:+61291234567"
+    assert job.agent.handoff[0].transfer_uri == "tel:+61255504567"
     assert job.agent.capture[0].type == "yes_no"
 
 

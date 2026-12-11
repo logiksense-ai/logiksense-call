@@ -383,8 +383,8 @@ async def test_a_signalwire_dial_sends_the_chosen_voice_to_the_carrier(db, tenan
 
     await provider.place_call(
         OutboundCallRequest(
-            to_number="+61406511984",
-            from_number="+61345178340",
+            to_number="+61491570156",
+            from_number="+61355508340",
             agent=dialer.resolve_agent(db, campaign),
             reference="ref-1",
         )

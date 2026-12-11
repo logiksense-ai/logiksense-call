@@ -106,8 +106,8 @@ export function formatRelative(value) {
  *
  * Uses the real numbering plan rather than a pattern. A regex cannot do this:
  * country calling codes are one to three digits and which one applies depends
- * on the number, so a greedy match reads +61406511984 as country code 614 and
- * renders "+614 065 119 84" — a number that does not exist.
+ * on the number, so a greedy match reads +61491570156 as country code 614 and
+ * renders "+614 915 701 56" — a number that does not exist.
  *
  * An unparseable value is returned unchanged rather than mangled, so a bad
  * import is visible as the raw string the source supplied.

@@ -855,6 +855,13 @@ function CreateCampaignDialog({ open, onClose, onCreated }) {
           </div>
         </FieldGroup>
 
+        <Callout tone="info" size="sm" title="Australian contacts are only called when the law allows">
+          Weekdays 9am to 8pm and Saturdays 9am to 5pm, in the contact&apos;s own time. Never on a
+          Sunday or a national public holiday, whatever is set above. When a contact&apos;s state or
+          time zone isn&apos;t known, a mobile is only called in hours that are lawful everywhere in
+          Australia.
+        </Callout>
+
         <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Concurrent calls" hint="At most">
             <Input

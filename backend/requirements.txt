@@ -26,10 +26,15 @@ email-validator==2.3.0
 httpx==0.28.1
 twilio==9.11.1
 phonenumbers==9.0.39
+# Easter, for the national public holidays in the calling-hours law.
+python-dateutil==2.9.0.post0
 tenacity==9.1.4
 
 # --- voice runtime control (LiveKit server API: dispatch, rooms, SIP, tokens) --
 livekit-api==1.2.3
+
+# --- call recordings (S3-compatible object store: Cloudflare R2) -------------
+boto3==1.44.13
 
 # --- infrastructure ----------------------------------------------------------
 redis==8.1.0

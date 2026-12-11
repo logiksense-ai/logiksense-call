@@ -36,6 +36,10 @@ from app.models import (
 )
 from app.providers.base import CallSnapshot, PlacedCall
 from app.services import billing, calls as call_service, dialer, reputation
+from tests.fictional_numbers import MOBILES
+
+# Dialling depends on the calling-hours law, so on the clock: pin it.
+pytestmark = pytest.mark.usefixtures("lawful_now")
 
 
 # ------------------------------------------------------------------ the stub
@@ -92,7 +96,7 @@ def campaign_world(db, tenant_factory, user_factory):
     caller_id = PhoneNumber(
         tenant_id=tenant.id,
         provider=Provider.SIGNALWIRE,
-        phone_number="+61345178340",
+        phone_number="+61355508340",
         country="AU",
     )
     db.add(caller_id)
@@ -124,8 +128,8 @@ def campaign_world(db, tenant_factory, user_factory):
             external_id=f"LEAD-{index}",
             first_name="Contact",
             last_name=str(index),
-            phone_raw=f"+61406511{980 + index}",
-            phone_e164=f"+61406511{980 + index}",
+            phone_raw=MOBILES[index],
+            phone_e164=MOBILES[index],
             timezone="Australia/Sydney",
         )
         db.add(contact)
@@ -175,10 +179,8 @@ async def test_a_running_campaign_dials_its_leads(db, campaign_world, stub):
 
     calls = db.query(Call).all()
     assert len(calls) == 5
-    assert {c.to_number for c in calls} == {
-        f"+61406511{980 + i}" for i in range(5)
-    }
-    assert all(c.from_number == "+61345178340" for c in calls)
+    assert {c.to_number for c in calls} == set(MOBILES[:5])
+    assert all(c.from_number == "+61355508340" for c in calls)
     assert all(c.provider_call_id.startswith("stub-call-") for c in calls)
 
 

@@ -78,7 +78,7 @@ def normalise_phone(raw: Optional[str], default_region: Optional[str] = None) ->
        accept only if it is valid in that numbering plan.
     3. Digits only, no usable region — try reading it as E.164 with the plus
        restored, and accept **only** if the full international number is valid.
-       This recovers the common export artefact ``61406511984`` without
+       This recovers the common export artefact ``61491570156`` without
        guessing: a ten-digit US national number tried this way resolves to an
        unassigned country code and is rejected rather than silently dialled.
 
@@ -154,7 +154,7 @@ def _parse_or_invalid(value: str, region: Optional[str]) -> ParsedPhone:
 def format_for_speech(number: str) -> str:
     """A number grouped the way people say it, for text-to-speech.
 
-    ``+61 406 511 984`` is read digit by digit in groups; ``+61406511984`` is
+    ``+61 491 570 156`` is read digit by digit in groups; ``+61491570156`` is
     read as a quantity in the billions. Falls back to the input when it is
     not a parseable number.
     """

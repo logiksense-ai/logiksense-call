@@ -81,18 +81,18 @@ def rotations(monkeypatch, db):
 async def test_a_number_that_has_earned_retirement_is_rotated_without_anyone_asking(
     db, tenant, judgement, rotations
 ):
-    _number(db, tenant, "+61283193000")
-    judgement.add("+61283193000")
+    _number(db, tenant, "+61255503000")
+    judgement.add("+61255503000")
 
     outcome = await number_service.run_rotation_pass(db)
 
     assert outcome.rotated == 1
-    assert rotations == ["+61283193000"]
+    assert rotations == ["+61255503000"]
 
 
 @pytest.mark.asyncio
 async def test_a_healthy_number_is_left_alone(db, tenant, judgement, rotations):
-    _number(db, tenant, "+61283193000")
+    _number(db, tenant, "+61255503000")
 
     outcome = await number_service.run_rotation_pass(db)
 
@@ -107,8 +107,8 @@ async def test_the_daily_cap_bounds_the_spend(db, tenant, judgement, rotations, 
     replace an organisation's whole inventory overnight."""
     monkeypatch.setattr(settings, "rotation_max_per_tenant_per_day", 2)
     for suffix in range(4):
-        _number(db, tenant, f"+6128319300{suffix}")
-        judgement.add(f"+6128319300{suffix}")
+        _number(db, tenant, f"+6125550300{suffix}")
+        judgement.add(f"+6125550300{suffix}")
 
     outcome = await number_service.run_rotation_pass(db)
 
@@ -123,8 +123,8 @@ async def test_manual_rotations_count_against_the_same_cap(
 ):
     """Spend is spend, whoever triggered it."""
     monkeypatch.setattr(settings, "rotation_max_per_tenant_per_day", 1)
-    number = _number(db, tenant, "+61283193000")
-    judgement.add("+61283193000")
+    number = _number(db, tenant, "+61255503000")
+    judgement.add("+61255503000")
     db.add(
         AuditLog(
             tenant_id=tenant.id, actor_user_id=None, action="NUMBER_ROTATED",
@@ -140,8 +140,8 @@ async def test_manual_rotations_count_against_the_same_cap(
 
 @pytest.mark.asyncio
 async def test_yesterdays_rotations_do_not_count(db, tenant, judgement, rotations):
-    _number(db, tenant, "+61283193000")
-    judgement.add("+61283193000")
+    _number(db, tenant, "+61255503000")
+    judgement.add("+61255503000")
     old = AuditLog(
         tenant_id=tenant.id, actor_user_id=None, action="NUMBER_ROTATED",
         entity_type="phone_number", entity_id="0", detail={},
@@ -160,8 +160,8 @@ async def test_an_organisation_that_switched_rotation_off_is_not_touched(
     db, tenant, judgement, rotations
 ):
     db.add(TenantSettings(tenant_id=tenant.id, auto_rotation_enabled=False))
-    _number(db, tenant, "+61283193000")
-    judgement.add("+61283193000")
+    _number(db, tenant, "+61255503000")
+    judgement.add("+61255503000")
     db.flush()
 
     outcome = await number_service.run_rotation_pass(db)
@@ -172,8 +172,8 @@ async def test_an_organisation_that_switched_rotation_off_is_not_touched(
 
 @pytest.mark.asyncio
 async def test_spares_are_not_scored(db, tenant, judgement, rotations):
-    _number(db, tenant, "+61283193000", spare=True)
-    judgement.add("+61283193000")
+    _number(db, tenant, "+61255503000", spare=True)
+    judgement.add("+61255503000")
 
     outcome = await number_service.run_rotation_pass(db)
     assert outcome.examined == 0
@@ -181,8 +181,8 @@ async def test_spares_are_not_scored(db, tenant, judgement, rotations):
 
 @pytest.mark.asyncio
 async def test_one_failure_does_not_stop_the_pass(db, tenant, judgement, rotations, monkeypatch):
-    first = _number(db, tenant, "+61283193000")
-    second = _number(db, tenant, "+61283193001")
+    first = _number(db, tenant, "+61255503000")
+    second = _number(db, tenant, "+61255503001")
     judgement.update({first.phone_number, second.phone_number})
 
     original = number_service.rotate

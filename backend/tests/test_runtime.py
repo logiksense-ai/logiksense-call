@@ -112,7 +112,7 @@ def _world(db):
     db.add(trunk)
     db.flush()
     number = PhoneNumber(
-        tenant_id=tenant.id, provider=Provider.CRAZYTEL, phone_number="+61291234567",
+        tenant_id=tenant.id, provider=Provider.CRAZYTEL, phone_number="+61255504567",
         country="AU", trunk_id=trunk.id,
     )
     process = CallProcess(
@@ -136,7 +136,7 @@ def _agent(process, **context) -> AgentSpec:
 
 async def _place(db, tenant, owner, number, process, **context) -> Call:
     call = call_service.create_call(
-        db, tenant_id=tenant.id, provider=Provider.PLATFORM, to_number="+61400111222", from_number=number,
+        db, tenant_id=tenant.id, provider=Provider.PLATFORM, to_number="+61491570110", from_number=number,
     )
     call.process_id = process.id  # as the dialer does
     db.commit()
@@ -239,7 +239,7 @@ async def test_the_worker_receives_the_job_with_the_trunk_credential(api, dispat
     job = response.json()
     assert job["version"] == runtime_sessions.CONFIG_VERSION and job["kind"] == "outbound"
     assert job["agent"]["prompt"].startswith("You are calling Mia about their booking on Friday")
-    assert job["dial"]["to"] == "+61400111222" and job["dial"]["from"] == "+61291234567"
+    assert job["dial"]["to"] == "+61491570110" and job["dial"]["from"] == "+61255504567"
     assert job["dial"]["trunk"] == {
         "kind": "carrier", "hostname": "sip.crazytel.net.au", "username": "harbour", "password": "trunk-password",
     }
@@ -453,7 +453,7 @@ def test_another_organisations_agent_cannot_be_tested(api):
 
 
 # --------------------------------------------------------------- inbound
-def _inbound(client, called, caller="+61400999888"):
+def _inbound(client, called, caller="+61491570313"):
     path = "/api/v1/runtime/inbound"
     body = json.dumps({"called": called, "caller": caller}).encode()
     return client.post(path, content=body, headers=_signed("POST", path, body))
@@ -465,14 +465,14 @@ def test_an_inbound_call_is_answered_by_the_numbers_agent(api):
     number.process_id = process.id
     api.db.commit()
 
-    response = _inbound(api.client, "+61291234567")
+    response = _inbound(api.client, "+61255504567")
     assert response.status_code == 200, response.text
     job = response.json()
     assert job["kind"] == "inbound" and job["agent"]["process_id"] == process.id
 
     api.db.expire_all()
     call = api.db.query(Call).filter_by(provider_call_id=job["reference"]).one()
-    assert call.provider is Provider.PLATFORM and call.from_number == "+61400999888"
+    assert call.provider is Provider.PLATFORM and call.from_number == "+61491570313"
     # The worker that asked already owns it.
     assert _report(api.client, job["reference"], {"type": "ended", "answered": True,
                                                    "duration_seconds": 30,
@@ -483,5 +483,5 @@ def test_a_number_not_set_up_for_the_agent_is_not_answered_by_it(api):
     _tenant, _owner, number, _process, _trunk = _world(api.db)
     number.inbound_policy = NumberInboundPolicy.PERSON
     api.db.commit()
-    assert _inbound(api.client, "+61291234567").status_code == 409
-    assert _inbound(api.client, "+61299999999").status_code == 404
+    assert _inbound(api.client, "+61255504567").status_code == 409
+    assert _inbound(api.client, "+61255509999").status_code == 404

@@ -47,7 +47,7 @@ def alpha(client):
 def contact(client, alpha):
     return client.post(
         "/api/v1/contacts", headers=_auth(alpha),
-        json={"first_name": "Marcus", "phone": "+61406511984"},
+        json={"first_name": "Marcus", "phone": "+61491570156"},
     ).json()
 
 
@@ -57,14 +57,14 @@ def _seed_timeline(api_db, tenant_id, contact_id):
     base = datetime(2026, 9, 1, 9, 0, tzinfo=timezone.utc)
     outbound = Call(
         tenant_id=tenant_id, provider=Provider.SIGNALWIRE, provider_call_id="hist-out-1",
-        direction=CallDirection.OUTBOUND, customer_id=contact_id, to_number="+61406511984",
+        direction=CallDirection.OUTBOUND, customer_id=contact_id, to_number="+61491570156",
         status=CallStatus.COMPLETED, outcome=CallOutcome.ANSWERED_HUMAN, duration_seconds=120,
         provider_ended_reason="customer-ended-call", transcript="Assistant: hi",
     )
     inbound = Call(
         tenant_id=tenant_id, provider=Provider.SIGNALWIRE, provider_call_id="hist-in-1",
-        direction=CallDirection.INBOUND, customer_id=contact_id, to_number="+61345178340",
-        from_number="+61406511984", status=CallStatus.COMPLETED, outcome=CallOutcome.CONNECTED,
+        direction=CallDirection.INBOUND, customer_id=contact_id, to_number="+61355508340",
+        from_number="+61491570156", status=CallStatus.COMPLETED, outcome=CallOutcome.CONNECTED,
         duration_seconds=30, provider_ended_reason="completed",
     )
     api_db.add_all([outbound, inbound])

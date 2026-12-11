@@ -58,7 +58,7 @@ def _twilio_signature(url: str, form: dict) -> str:
     ).decode()
 
 
-def _inbound_payload(call_id="sw-call-1", to="+61345178340", frm="+61406511984") -> dict:
+def _inbound_payload(call_id="sw-call-1", to="+61355508340", frm="+61491570156") -> dict:
     return {
         "call": {
             "call_id": call_id,
@@ -117,13 +117,13 @@ def org(api, keys):
         )
     )
     number = PhoneNumber(
-        tenant_id=tenant.id, provider=Provider.SIGNALWIRE, phone_number="+61345178340",
+        tenant_id=tenant.id, provider=Provider.SIGNALWIRE, phone_number="+61355508340",
         country="AU", status=NumberStatus.ACTIVE,
     )
     db.add(number)
     db.flush()
     twilio_number = PhoneNumber(
-        tenant_id=tenant.id, provider=Provider.TWILIO, phone_number="+61345178341",
+        tenant_id=tenant.id, provider=Provider.TWILIO, phone_number="+61355508341",
         country="AU", status=NumberStatus.ACTIVE, assigned_to_user_id=owner.id,
         assignment_type="agent", inbound_policy=NumberInboundPolicy.PERSON,
     )
@@ -150,11 +150,11 @@ def test_an_inbound_call_is_answered_by_the_full_agent_and_recorded(api, org):
     db.expire_all()
     call = db.query(Call).filter(Call.provider_call_id == "sw-call-1").one()
     assert call.direction is CallDirection.INBOUND
-    assert call.to_number == "+61345178340"
-    assert call.from_number == "+61406511984"
+    assert call.to_number == "+61355508340"
+    assert call.from_number == "+61491570156"
     assert call.from_number_id is None, "an inbound call says nothing about our caller ID"
     contact = db.get(Customer, call.customer_id)
-    assert contact.phone_e164 == "+61406511984"
+    assert contact.phone_e164 == "+61491570156"
     assert contact.source == "inbound"
 
 
@@ -184,7 +184,7 @@ def test_a_known_caller_is_matched_not_duplicated(api, org):
     db.add(
         Customer(
             tenant_id=org["tenant"].id, external_id="CRM-1", first_name="Marcus", last_name="Vance",
-            phone_raw="+61406511984", phone_e164="+61406511984",
+            phone_raw="+61491570156", phone_e164="+61491570156",
         )
     )
     db.commit()
@@ -195,7 +195,7 @@ def test_a_known_caller_is_matched_not_duplicated(api, org):
     db.expire_all()
     call = db.query(Call).filter(Call.provider_call_id == "sw-call-1").one()
     assert db.get(Customer, call.customer_id).external_id == "CRM-1"
-    assert db.query(Customer).filter(Customer.phone_e164 == "+61406511984").count() == 1
+    assert db.query(Customer).filter(Customer.phone_e164 == "+61491570156").count() == 1
 
 
 def test_the_report_lands_on_the_recorded_call(api, org):
@@ -207,7 +207,7 @@ def test_the_report_lands_on_the_recorded_call(api, org):
         {
             "action": "post_conversation",
             "call_id": "sw-call-1",
-            "caller_id_number": "+61406511984",
+            "caller_id_number": "+61491570156",
             "call_start_date": 1758300000000000,
             "call_answer_date": 1758300001000000,
             "call_end_date": 1758300091000000,
@@ -248,7 +248,7 @@ def test_a_number_out_of_service_answers_so_and_records_nothing(api, org):
 
 
 def test_an_unknown_number_is_refused_politely(api, org):
-    body, headers = _signed_json(_inbound_payload(to="+61399999999"))
+    body, headers = _signed_json(_inbound_payload(to="+61370109999"))
     response = api.client.post("/api/v1/webhooks/signalwire/inbound", content=body, headers=headers)
     assert response.status_code == 200
     assert "not in service" in json.dumps(response.json())
@@ -262,7 +262,7 @@ def test_an_unsigned_inbound_request_is_refused(api, org):
 def test_the_ai_policy_needs_something_to_run_the_agent(db, tenant_factory):
     tenant = tenant_factory()
     twilio = PhoneNumber(
-        tenant_id=tenant.id, provider=Provider.TWILIO, phone_number="+61345178342",
+        tenant_id=tenant.id, provider=Provider.TWILIO, phone_number="+61355508342",
         country="AU", status=NumberStatus.ACTIVE,
     )
     db.add(twilio)
@@ -280,7 +280,7 @@ def test_the_ai_policy_needs_something_to_run_the_agent(db, tenant_factory):
 def test_the_person_policy_needs_a_person(db, tenant_factory):
     tenant = tenant_factory()
     number = PhoneNumber(
-        tenant_id=tenant.id, provider=Provider.SIGNALWIRE, phone_number="+61345178343",
+        tenant_id=tenant.id, provider=Provider.SIGNALWIRE, phone_number="+61355508343",
         country="AU", status=NumberStatus.ACTIVE,
     )
     db.add(number)
@@ -306,7 +306,7 @@ def test_a_twilio_number_for_a_person_rings_them_and_is_recorded(api, org, monke
 
     monkeypatch.setattr(human_calls, "get_twilio", lambda: SimpleNamespace(create_call=create_call))
 
-    form = {"To": "+61345178341", "From": "+61406511984", "CallSid": "CA-inbound-1"}
+    form = {"To": "+61355508341", "From": "+61491570156", "CallSid": "CA-inbound-1"}
     # Twilio signs the public URL. Behind a TLS proxy the app sees http://, so
     # verification reconstructs the URL from PUBLIC_BASE_URL — the test signs
     # what a real Twilio would sign, not what the test client happens to send.
@@ -344,7 +344,7 @@ def test_call_history_can_be_filtered_by_direction(api, org):
 
     assert inbound["total"] == 1
     assert inbound["items"][0]["direction"] == "inbound"
-    assert inbound["items"][0]["from_number"] == "+61406511984"
+    assert inbound["items"][0]["from_number"] == "+61491570156"
     assert outbound["total"] == 0
 
 
@@ -363,7 +363,7 @@ def test_an_inbound_call_answered_by_vapi_on_a_connected_number_is_recorded(api,
     row.vapi_server_secret = encrypt_secret("vapi-cb-secret")
     db.add(
         PhoneNumber(
-            tenant_id=tenant.id, provider=Provider.CRAZYTEL, phone_number="+61370369710",
+            tenant_id=tenant.id, provider=Provider.CRAZYTEL, phone_number="+61370109710",
             country="AU", status=NumberStatus.ACTIVE, voice_engine_number_id="vapi-num-9",
         )
     )
@@ -375,7 +375,7 @@ def test_an_inbound_call_answered_by_vapi_on_a_connected_number_is_recorded(api,
             "endedReason": "customer-ended-call",
             "call": {
                 "id": "vapi-call-1", "type": "inboundPhoneCall", "phoneNumberId": "vapi-num-9",
-                "customer": {"number": "+61406511984"}, "status": "ended",
+                "customer": {"number": "+61491570156"}, "status": "ended",
                 "startedAt": "2026-09-23T13:40:00.000Z", "endedAt": "2026-09-23T13:41:30.000Z",
             },
             "artifact": {"transcript": "AI: Aussie Green Marks, how can I help?\nUser: Just testing."},
@@ -398,12 +398,12 @@ def test_an_inbound_call_answered_by_vapi_on_a_connected_number_is_recorded(api,
     assert call.direction is CallDirection.INBOUND
     assert call.provider is Provider.VAPI
     assert call.tenant_id == tenant.id
-    assert call.to_number == "+61370369710"
-    assert call.from_number == "+61406511984"
+    assert call.to_number == "+61370109710"
+    assert call.from_number == "+61491570156"
     assert "Just testing" in (call.transcript or "")
     assert call.customer_id is not None
     caller = db.get(Customer, call.customer_id)
-    assert caller.phone_e164 == "+61406511984"
+    assert caller.phone_e164 == "+61491570156"
 
     # Vapi retries: the same report lands on the same row.
     api.client.post("/api/v1/webhooks/vapi/report", json=report, headers={"x-vapi-secret": "vapi-cb-secret"})
