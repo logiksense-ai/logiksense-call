@@ -14,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
+from app.core.config import settings
 from app.db.session import get_db
 from app.main import app
 from app.models import Provider, Role
@@ -35,6 +36,20 @@ def _register(client: TestClient, email: str, organisation: str) -> dict:
 
 def _auth(session: dict) -> dict:
     return {"Authorization": f"Bearer {session['access_token']}"}
+
+
+def _on_plan(api_db, session: dict, code: str, **changes) -> None:
+    from sqlalchemy import select
+
+    from app.models import BillingAccount, Plan
+
+    account = api_db.execute(
+        select(BillingAccount).where(BillingAccount.tenant_id == session["user"]["tenant_id"])
+    ).scalar_one()
+    account.plan_id = api_db.execute(select(Plan.id).where(Plan.code == code)).scalar_one()
+    for name, value in changes.items():
+        setattr(account, name, value)
+    api_db.commit()
 
 
 @pytest.fixture
@@ -442,7 +457,8 @@ def test_a_revoked_api_key_stops_working(client, alpha):
 
 
 # ============================================================ campaigns
-def test_a_campaign_cannot_start_without_leads_or_an_agent(client, alpha):
+def test_a_campaign_cannot_start_without_leads_or_an_agent(client, alpha, api_db):
+    _on_plan(api_db, alpha, "growth")
     campaign = client.post(
         "/api/v1/campaigns",
         headers=_auth(alpha),
@@ -456,7 +472,18 @@ def test_a_campaign_cannot_start_without_leads_or_an_agent(client, alpha):
     assert "no contacts" in response.json()["error"]["message"]
 
 
-def test_a_campaign_starts_once_it_has_leads_and_an_agent(client, alpha):
+def test_a_new_organisation_starts_on_the_default_plan(client, alpha):
+    body = client.get("/api/v1/billing/account", headers=_auth(alpha)).json()
+    assert body["mode"] == "self_serve"
+    assert body["plan"]["code"] == "free"
+    assert body["usage"]["included_minutes"] == 15
+    assert body["usage"]["used_minutes"] == 0
+    assert Decimal(body["credit_balance"]) == Decimal("0")
+    assert [plan["code"] for plan in body["plans"]] == ["free", "starter", "growth"]
+    assert body["invoiced_rate_per_minute"] is None
+
+
+def test_a_campaign_starts_once_it_has_leads_and_an_agent(client, alpha, api_db):
     client.post(
         "/api/v1/contacts",
         headers=_auth(alpha),
@@ -479,6 +506,11 @@ def test_a_campaign_starts_once_it_has_leads_and_an_agent(client, alpha):
     )
     assert added.json()["added"] == 1
 
+    refused = client.post(f"/api/v1/campaigns/{campaign['id']}/start", headers=_auth(alpha))
+    assert refused.status_code == 402
+    assert "aren't part of the Free plan" in refused.json()["error"]["message"]
+
+    _on_plan(api_db, alpha, "growth")
     started = client.post(
         f"/api/v1/campaigns/{campaign['id']}/start", headers=_auth(alpha)
     )
@@ -541,6 +573,7 @@ def test_a_campaign_without_an_owner_cannot_start_but_can_be_claimed(client, alp
         json={"all_contacts": True},
     )
 
+    _on_plan(api_db, alpha, "growth")
     # Simulate the migrated state: an ownerless campaign.
     row = api_db.get(Campaign, campaign["id"])
     row.created_by_user_id = None
@@ -597,10 +630,38 @@ def test_statistics_report_nothing_rather_than_zero_when_there_is_no_data(client
     )
 
 
-def test_the_wallet_reports_the_configured_rate(client, alpha):
-    body = client.get("/api/v1/billing/wallet", headers=_auth(alpha)).json()
-    assert Decimal(body["price_per_minute"]) == Decimal("0.50")
-    assert Decimal(body["balance"]) == Decimal("0")
+def test_an_invoiced_organisation_sees_its_rate_and_no_plans(client, alpha, api_db):
+    from sqlalchemy import select
+
+    from app.models import BillingAccount, BillingMode
+
+    account = api_db.execute(
+        select(BillingAccount).where(BillingAccount.tenant_id == alpha["user"]["tenant_id"])
+    ).scalar_one()
+    account.mode = BillingMode.MANAGED
+    api_db.commit()
+
+    body = client.get("/api/v1/billing/account", headers=_auth(alpha)).json()
+    assert Decimal(body["invoiced_rate_per_minute"]) == Decimal(str(settings.call_credit_cost))
+    assert body["plan"] is None and body["plans"] == [] and body["topup_amounts"] == []
+    assert body["payments_available"] is False
+
+
+def test_only_an_admin_can_send_someone_to_pay(client, alpha):
+    invited = client.post(
+        "/api/v1/auth/users", headers=_auth(alpha),
+        json={"email": "agent@alpha.example", "role": "agent", "password": "Thunder-Valley-42"},
+    )
+    assert invited.status_code == 201, invited.text
+    agent = client.post(
+        "/api/v1/auth/login", json={"email": "agent@alpha.example", "password": "Thunder-Valley-42"}
+    ).json()
+    for path, body in [
+        ("/api/v1/billing/checkout/plan", {"plan_code": "starter"}),
+        ("/api/v1/billing/checkout/credit", {"amount": 50}),
+        ("/api/v1/billing/portal", None),
+    ]:
+        assert client.post(path, headers=_auth(agent), json=body).status_code == 403, path
 
 
 def test_there_is_no_endpoint_that_creates_credit(client, alpha):
@@ -609,7 +670,8 @@ def test_there_is_no_endpoint_that_creates_credit(client, alpha):
         assert client.post(path, headers=_auth(alpha), json={"amount": 500}).status_code == 404
 
 
-def test_dialling_without_credit_is_refused_before_a_provider_is_contacted(client, alpha):
+def test_dialling_without_credit_is_refused_before_a_provider_is_contacted(client, alpha, api_db):
+    _on_plan(api_db, alpha, "starter", included_minutes_override=0)
     client.put(
         "/api/v1/settings",
         headers=_auth(alpha),
@@ -620,7 +682,7 @@ def test_dialling_without_credit_is_refused_before_a_provider_is_contacted(clien
         "/api/v1/calls/dial", headers=_auth(alpha), json={"phone": "+61491570156"}
     )
     assert response.status_code == 402
-    assert "Top up" in response.json()["error"]["message"]
+    assert "Add credit or upgrade" in response.json()["error"]["message"]
 
 
 # ============================================================ webhooks

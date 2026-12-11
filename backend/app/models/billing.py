@@ -1,8 +1,11 @@
-"""Wallet and ledger.
+"""Plans, billing accounts, the prepaid wallet and its ledger.
 
 Balances are ``Numeric``, never float, and every movement is written as a
 transaction row. The wallet balance is a materialised total of the ledger, and
 ``version`` makes concurrent debits safe without table-level locking.
+
+Money belongs to the organisation: one billing account and one wallet per
+tenant, whoever on the team started the call or paid the top-up.
 """
 from __future__ import annotations
 
@@ -11,12 +14,13 @@ from decimal import Decimal
 from typing import Optional
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
-    DateTime,
     ForeignKey,
     Index,
     Integer,
     String,
+    Text,
     UniqueConstraint,
     func,
 )
@@ -25,23 +29,97 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import Base, TimestampMixin
 from app.db.enum_type import enum_column
 from app.db.types import Money, UTCDateTime
-from app.models.enums import TransactionStatus, TransactionType
+from app.models.enums import AccountStatus, BillingMode, TransactionStatus, TransactionType
 from app.models.tenancy import Tenant, User
 
 
+class Plan(TimestampMixin, Base):
+    """What a self-serve organisation buys. Rows, not code: prices and
+    allowances change without a release, and the payment provider's price
+    is linked here once it exists there."""
+
+    __tablename__ = "plans"
+    __table_args__ = (
+        CheckConstraint("included_minutes >= 0", name="included_minutes_non_negative"),
+        CheckConstraint("max_call_seconds > 0", name="max_call_seconds_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(32), nullable=False, unique=True)
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    #: Per month, tax included. ``None`` is priced by arrangement.
+    monthly_price: Mapped[Optional[Decimal]] = mapped_column(Money, nullable=True)
+    currency: Mapped[str] = mapped_column(String(3), default="AUD", server_default="AUD", nullable=False)
+    included_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
+    #: Each minute past the included ones, paid from prepaid credit.
+    #: ``None``: the plan stops at its included minutes.
+    overage_per_minute: Mapped[Optional[Decimal]] = mapped_column(Money, nullable=True)
+    max_call_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
+    outbound_campaigns: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    #: Offered on the billing page; a hidden plan can still be assigned.
+    is_public: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
+    #: The plan every new organisation starts on.
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    #: The payment provider's recurring price, once the plan is sold there.
+    stripe_price_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, unique=True)
+
+
+class BillingAccount(TimestampMixin, Base):
+    """How one organisation pays, and for which period its minutes count."""
+
+    __tablename__ = "billing_accounts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    mode: Mapped[BillingMode] = mapped_column(enum_column(BillingMode, length=16), nullable=False)
+    plan_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("plans.id", ondelete="RESTRICT"), nullable=True
+    )
+    status: Mapped[AccountStatus] = mapped_column(
+        enum_column(AccountStatus, length=16),
+        default=AccountStatus.ACTIVE,
+        server_default=AccountStatus.ACTIVE.value,
+        nullable=False,
+    )
+    #: Replaces the plan's minutes for this organisation alone.
+    included_minutes_override: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    stripe_customer_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, unique=True)
+    stripe_subscription_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, unique=True)
+    #: The paid period, from the payment provider. Unpaid plans count
+    #: calendar months from when the account opened.
+    period_start: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
+    period_end: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
+    #: When the renewal first failed; the grace period counts from here.
+    payment_failed_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
+
+    plan: Mapped[Optional[Plan]] = relationship()
+
+
+class StripeEvent(Base):
+    """Every payment-provider event handled, so a redelivery changes nothing."""
+
+    __tablename__ = "stripe_events"
+
+    id: Mapped[str] = mapped_column(String(255), primary_key=True)
+    type: Mapped[str] = mapped_column(String(64), nullable=False)
+    received_at: Mapped[datetime] = mapped_column(UTCDateTime, server_default=func.now(), nullable=False)
+
+
 class Wallet(TimestampMixin, Base):
+    """The organisation's prepaid credit."""
+
     __tablename__ = "wallets"
     __table_args__ = (
-        UniqueConstraint("tenant_id", "user_id", name="uq_wallets_tenant_id_user_id"),
         CheckConstraint("balance >= 0", name="balance_non_negative"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     tenant_id: Mapped[int] = mapped_column(
-        ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True
-    )
-    user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+        ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, unique=True
     )
     balance: Mapped[Decimal] = mapped_column(
         Money, default=Decimal("0"), server_default="0", nullable=False
@@ -52,7 +130,6 @@ class Wallet(TimestampMixin, Base):
     #: Incremented on every balance change; used for compare-and-set updates.
     version: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
 
-    user: Mapped[User] = relationship()
     tenant: Mapped[Tenant] = relationship()
 
 
@@ -75,8 +152,9 @@ class Transaction(Base):
     wallet_id: Mapped[int] = mapped_column(
         ForeignKey("wallets.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    #: Who caused it, when a person did: the dialler, or the payer of a top-up.
+    user_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
     amount: Mapped[Decimal] = mapped_column(Money, nullable=False)
     balance_after: Mapped[Optional[Decimal]] = mapped_column(Money, nullable=True)
@@ -90,8 +168,8 @@ class Transaction(Base):
         nullable=False,
     )
     description: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    #: Idempotency key. For usage this is ``call:<id>``; for a top-up it is the
-    #: payment-provider reference once that integration exists.
+    #: Idempotency key. For usage this is ``call:<id>``; for a top-up it is
+    #: the payment provider's checkout session.
     reference: Mapped[str] = mapped_column(String(128), nullable=False)
     call_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("calls.id", ondelete="SET NULL"), nullable=True

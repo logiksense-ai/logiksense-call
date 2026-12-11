@@ -255,6 +255,8 @@ class Call(TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("provider", "provider_call_id", name="uq_calls_provider_provider_call_id"),
         Index("ix_calls_tenant_id_created_at", "tenant_id", "created_at"),
+        # Minutes used in a billing period.
+        Index("ix_calls_tenant_id_ended_at", "tenant_id", "ended_at"),
         Index("ix_calls_tenant_id_status", "tenant_id", "status"),
         Index("ix_calls_tenant_id_kind", "tenant_id", "kind"),
         Index("ix_calls_from_number_id_ended_at", "from_number_id", "ended_at"),
@@ -353,6 +355,9 @@ class Call(TimestampMixin, Base):
 
     #: Credits charged for this call, settled once duration is known.
     cost_credits: Mapped[Optional[Decimal]] = mapped_column(Money, nullable=True)
+    #: Whole minutes counted against the organisation's plan, set once when
+    #: the call is settled. Zero for a call that never connected.
+    billable_minutes: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     billed_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime, nullable=True)
 
     #: Last full provider snapshot, retained for support and re-derivation.

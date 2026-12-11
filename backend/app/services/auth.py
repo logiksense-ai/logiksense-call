@@ -38,6 +38,7 @@ from app.core.security import (
 from app.models.auth import PasswordResetToken, RefreshToken
 from app.models.enums import Role, TenantStatus
 from app.models.tenancy import Tenant, TenantSettings, User
+from app.services import billing
 
 logger = logging.getLogger(__name__)
 
@@ -208,6 +209,7 @@ def register_organisation(
     )
     db.add(user)
     db.add(TenantSettings(tenant_id=tenant.id))
+    billing.open_account(db, tenant_id=tenant.id)
 
     try:
         db.flush()

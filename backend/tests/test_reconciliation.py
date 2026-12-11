@@ -30,7 +30,9 @@ from app.models import (
     TransactionStatus,
 )
 from app.providers.base import CallSnapshot
-from app.services import billing, calls as call_service, reconciliation
+from app.services import billing
+from app.services import calls as call_service, reconciliation
+from tests.conftest import pay_from_credit
 
 
 class StubProvider:
@@ -65,8 +67,9 @@ def world(db, tenant_factory, user_factory):
     tenant = tenant_factory()
     owner = user_factory(tenant, Role.ADMIN)
 
-    wallet = billing.get_or_create_wallet(db, tenant_id=tenant.id, user_id=owner.id)
+    wallet = billing.get_wallet(db, tenant_id=tenant.id)
     wallet.balance = Decimal("20.0000")
+    pay_from_credit(db, tenant.id)
 
     number = PhoneNumber(
         tenant_id=tenant.id,
@@ -196,7 +199,7 @@ async def test_a_call_resolves_by_polling_when_no_webhook_arrives(db, world, mon
     db.refresh(lead)
     assert lead.status is LeadStatus.COMPLETED
     db.refresh(wallet)
-    assert wallet.balance == Decimal("19.0000")  # two minutes, rounded up
+    assert wallet.balance == Decimal("19.6000")  # two minutes, rounded up, at 0.20
     assert db.query(Transaction).count() == 1
 
 

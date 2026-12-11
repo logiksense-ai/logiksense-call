@@ -6,10 +6,12 @@ dependency graph so relationship resolution never needs a forward reference.
 """
 from app.db.base import Base
 from app.models.auth import ApiKey, PasswordResetToken, RefreshToken
-from app.models.billing import Transaction, Wallet
+from app.models.billing import BillingAccount, Plan, StripeEvent, Transaction, Wallet
 from app.models.calling import Call, CallProcess, Campaign, CampaignLead
 from app.models.crm import Customer, CustomerNote, Suppression
 from app.models.enums import (
+    AccountStatus,
+    BillingMode,
     AutomationAction,
     AutomationRunOutcome,
     Attestation,
@@ -94,6 +96,9 @@ __all__ = [
     # voice runtime
     "RuntimeSession",
     # billing
+    "BillingAccount",
+    "Plan",
+    "StripeEvent",
     "Wallet",
     "Transaction",
     # enums
@@ -121,6 +126,8 @@ __all__ = [
     "TenantStatus",
     "TransactionStatus",
     "TransactionType",
+    "AccountStatus",
+    "BillingMode",
     "TransferStatus",
     "TransferType",
     "UserDevice",

@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import func, select
 
 from app.core.deps import Scope, SupervisorScope
-from app.core.errors import ConflictError, ValidationError
+from app.core.errors import ConflictError, PaymentRequiredError, ValidationError
 from app.models.calling import Call, Campaign, CampaignLead
 from app.models.crm import Customer
 from app.models.enums import CampaignStatus, LeadStatus, Provider, Role, TERMINAL_LEAD_STATUSES, WebhookEvent
@@ -33,6 +33,7 @@ from app.schemas.models import (
     VoiceSettings,
 )
 from app.services import (
+    billing as billing_service,
     processes as process_service,
     campaign_leads,
     events,
@@ -236,6 +237,10 @@ def start_campaign(campaign_id: int, scope: SupervisorScope) -> CampaignOut:
         return _with_progress(scope, campaign)
     if campaign.status is CampaignStatus.ARCHIVED:
         raise ConflictError("This campaign is archived.")
+    # First: nothing else about the campaign matters while the plan says no.
+    account = billing_service.get_account(scope.db, tenant_id=scope.tenant_id)
+    if (refusal := billing_service.campaign_refusal(account)) is not None:
+        raise PaymentRequiredError(refusal)
 
     pending = scope.db.execute(
         select(func.count(CampaignLead.id)).where(
@@ -262,7 +267,7 @@ def start_campaign(campaign_id: int, scope: SupervisorScope) -> CampaignOut:
     if process is not None:
         process_service.require_ready(process, campaign.provider)
     if campaign.created_by_user_id is None:
-        raise ConflictError("This campaign has no owner to bill. Reassign it first.")
+        raise ConflictError("This campaign has no owner. Reassign it first.")
 
     campaign.status = CampaignStatus.RUNNING
     scope.db.flush()

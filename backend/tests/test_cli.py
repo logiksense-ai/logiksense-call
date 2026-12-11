@@ -16,7 +16,7 @@ from sqlalchemy import select
 
 from app.cli import build_parser, main
 from app.core.security import verify_password
-from app.models import RefreshToken, Role, Tenant, User
+from app.models import BillingAccount, BillingMode, RefreshToken, Role, Tenant, User
 
 
 @pytest.fixture
@@ -36,8 +36,11 @@ def cli(tmp_path, monkeypatch):
     from app.db.base import Base
     from app import models as _models  # noqa: F401 — registers the tables
 
+    from tests.conftest import seed_plans
+
     engine = create_engine(f"sqlite:///{tmp_path/'cli.sqlite3'}", future=True)
     Base.metadata.create_all(engine)
+    seed_plans(engine)
     Session = sessionmaker(bind=engine, future=True)
 
     @contextmanager
@@ -187,6 +190,34 @@ def test_create_admin_refuses_a_duplicate_email(cli):
             ["create-admin", "--email", "taken@example.com", "--organisation", "Other"],
             password="Thunder-Valley-42",
         )
+
+
+# ================================================================= set-billing
+def test_a_new_organisation_starts_self_serve_and_can_be_moved_to_invoicing(cli):
+    _run(
+        ["create-admin", "--email", "founder@example.com", "--organisation", "Acme"],
+        password="Thunder-Valley-42",
+    )
+    tenant_id = cli.fetch("founder@example.com").tenant_id
+
+    def account():
+        with cli.Session() as session:
+            row = session.execute(select(BillingAccount).where(BillingAccount.tenant_id == tenant_id)).scalar_one()
+            return row.mode, row.plan.code if row.plan else None
+
+    assert account() == (BillingMode.SELF_SERVE, "free")
+
+    _run(["set-billing", str(tenant_id), "--mode", "managed"])
+    assert account() == (BillingMode.MANAGED, None)
+
+    _run(["set-billing", str(tenant_id), "--mode", "self-serve", "--plan", "growth"])
+    assert account() == (BillingMode.SELF_SERVE, "growth")
+
+
+def test_set_billing_refuses_an_unknown_plan(cli):
+    tenant_id = cli.tenant()
+    with pytest.raises(SystemExit):
+        _run(["set-billing", str(tenant_id), "--mode", "self-serve", "--plan", "platinum"])
 
 
 # ==================================================================== set-role

@@ -8,6 +8,10 @@ import { cn } from '../../lib/utils';
 import { ROLE_LABELS, initials, labelFor } from '../../lib/format';
 import { Avatar, Button, Kbd, Logo, Menu, MenuItem, MenuLabel, MenuSeparator } from '../ui';
 import CommandPalette, { useCommandPaletteShortcut } from './CommandPalette';
+import { billing as billingApi } from '../../api/endpoints';
+import { useQuery } from '../../hooks/useApi';
+import { isModuleEnabled } from '../../lib/productSurface';
+import StandingNotice from '../billing/StandingNotice';
 import { itemForPath, visibleSections } from './navigation';
 
 /**
@@ -106,13 +110,37 @@ export default function AppShell({ children }) {
           </header>
 
           <main id="main" className="min-w-0 flex-1 overflow-x-clip px-3 py-5 sm:px-5 sm:py-6 lg:px-8 lg:py-7">
-            <div className="mx-auto w-full max-w-6xl space-y-5">{children}</div>
+            <div className="mx-auto w-full max-w-6xl space-y-5">
+              {isModuleEnabled('billing') && location.pathname !== '/billing' && <BillingStanding />}
+              {children}
+            </div>
           </main>
         </div>
       </div>
 
       <CommandPalette open={paletteOpen} onClose={closePalette} sections={sections} />
     </div>
+  );
+}
+
+/**
+ * Says on every screen when calling is paused or about to be, because the
+ * people it stops are usually not on the billing page.
+ */
+function BillingStanding() {
+  const { hasRole } = useAuth();
+  const account = useQuery(({ signal }) => billingApi.account({ signal }));
+  return (
+    <StandingNotice
+      account={account.data}
+      isAdmin={hasRole('admin')}
+      size="sm"
+      action={
+        <Button as={Link} to="/billing" variant="outline" size="sm">
+          Billing
+        </Button>
+      }
+    />
   );
 }
 

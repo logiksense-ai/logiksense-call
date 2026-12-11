@@ -442,9 +442,9 @@ export function CampaignDetailPage() {
 }
 
 /**
- * A campaign with no owner cannot run: calls are billed to the owner, and the
- * dialer refuses rather than guessing who to charge. Campaigns carried over
- * from the old schema have none, because it had no such column.
+ * A campaign with no owner cannot run: its calls are placed in the owner's
+ * name, and the dialer refuses rather than guessing whose. Campaigns carried
+ * over from the old schema have none, because it had no such column.
  */
 function CampaignProcessCard({ campaign, onSaved }) {
   const { hasRole } = useAuth();
@@ -609,12 +609,12 @@ function ClaimOwnershipNotice({ campaign, onClaimed }) {
             isPending={claim.isPending}
             onClick={() => claim.mutate().catch(() => {})}
           >
-            Bill it to me
+            Make me the owner
           </Button>
         )
       }
     >
-      Calls are billed to the campaign&rsquo;s owner, so it cannot start until one is set.
+      Its calls are placed in the owner&rsquo;s name, so it can&rsquo;t start until one is set.
       <ErrorState error={claim.error} className="mt-2" />
     </Callout>
   );

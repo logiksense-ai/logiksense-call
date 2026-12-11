@@ -24,6 +24,8 @@ from typing import Annotated, Any, Optional
 from pydantic import Field, field_validator, model_validator
 
 from app.models.enums import (
+    AccountStatus,
+    BillingMode,
     Attestation,
     AutomationAction,
     AutomationRunOutcome,
@@ -1009,13 +1011,64 @@ class ComplaintRequest(Schema):
 
 
 # =============================================================== billing
-class WalletOut(Schema):
-    balance: Decimal
+class PlanOut(Schema):
+    code: str
+    name: str
+    description: Optional[str]
+    #: Per month, tax included; ``None`` is priced by arrangement.
+    monthly_price: Optional[Decimal]
     currency: str
-    #: What one minute of connected calling costs, so the UI stops hardcoding
-    #: "$0.50 / call" while the server reads a configured rate.
-    price_per_minute: Decimal
-    estimated_minutes_remaining: Optional[int] = None
+    included_minutes: int
+    overage_per_minute: Optional[Decimal]
+    max_call_minutes: int
+    outbound_campaigns: bool
+    #: Can be bought from the billing page right now.
+    purchasable: bool
+
+
+class UsageOut(Schema):
+    period_start: datetime
+    period_end: datetime
+    included_minutes: int
+    used_minutes: int
+    remaining_minutes: int
+
+
+class BillingAccountOut(Schema):
+    mode: BillingMode
+    status: AccountStatus
+    #: Why calling is stopped, in words to show; ``None`` while it is not.
+    paused_reason: Optional[str]
+    #: When calling stops, while a failed renewal is inside its grace period.
+    grace_ends_at: Optional[datetime]
+    plan: Optional[PlanOut]
+    usage: UsageOut
+    credit_balance: Decimal
+    currency: str
+    #: Per minute, for an organisation invoiced directly.
+    invoiced_rate_per_minute: Optional[Decimal]
+    plans: list[PlanOut]
+    topup_amounts: list[int]
+    #: Plans and credit can be bought here.
+    payments_available: bool
+    #: The payment portal has something to manage.
+    can_manage_billing: bool
+    #: On a paid subscription; plan changes then happen in the portal.
+    subscribed: bool
+
+
+class PlanCheckoutRequest(Schema):
+    plan_code: Annotated[str, Field(min_length=1, max_length=32)]
+
+
+class CreditCheckoutRequest(Schema):
+    amount: Annotated[int, Field(gt=0, le=100_000)]
+
+
+class RedirectOut(Schema):
+    """Where to send the browser next."""
+
+    url: str
 
 
 class TransactionOut(Schema):

@@ -24,7 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.errors import ConflictError, NotFoundError, ProviderNotConfiguredError
+from app.core.errors import ConflictError, NotFoundError, PaymentRequiredError, ProviderNotConfiguredError
 from app.core.security import decrypt_secret
 from app.models.calling import Call, CallProcess
 from app.models.enums import (
@@ -38,7 +38,7 @@ from app.models.runtime import RuntimeSession
 from app.models.telephony import CarrierTrunk, PhoneNumber
 from app.models.tenancy import User
 from app.providers.base import AgentSpec, CallSnapshot, OutboundCallRequest
-from app.services import recordings
+from app.services import billing, recordings
 
 logger = logging.getLogger(__name__)
 
@@ -199,7 +199,7 @@ def open_outbound(db: Session, *, tenant_id: int, request: OutboundCallRequest) 
             "trunk": _trunk_for(db, tenant_id, request.from_number),
             "ringing_timeout_seconds": RINGING_TIMEOUT_SECONDS,
         },
-        "max_duration_seconds": request.max_duration_seconds or settings.runtime_max_call_seconds,
+        "max_duration_seconds": _call_limit(db, tenant_id, request.max_duration_seconds),
         "recording": recordings.plan(db, tenant_id),
     }
     session = _open(
@@ -263,6 +263,9 @@ def open_inbound(
         raise NotFoundError("That number is not in service.")
     if number.inbound_policy is not NumberInboundPolicy.AI:
         raise ConflictError("That number is not set up for the agent to answer.")
+    if (refusal := billing.inbound_refusal(db, tenant_id=number.tenant_id)) is not None:
+        logger.info("inbound_refused tenant_id=%s reason=billing", number.tenant_id)
+        raise PaymentRequiredError(refusal)
 
     reference = new_reference(RuntimeSessionKind.INBOUND)
     call = call_service.record_inbound(
@@ -276,7 +279,7 @@ def open_inbound(
     config = {
         "agent": agent_document(agent),
         "dial": None,
-        "max_duration_seconds": settings.runtime_max_call_seconds,
+        "max_duration_seconds": _call_limit(db, number.tenant_id, None),
         "recording": recordings.plan(db, number.tenant_id),
     }
     session = _open(
@@ -294,6 +297,15 @@ def open_inbound(
     session.claimed_at = datetime.now(timezone.utc)
     db.commit()
     return session, call
+
+
+def _call_limit(db: Session, tenant_id: int, requested: Optional[int]) -> int:
+    """How long a call may run: what was asked for, the platform's ceiling,
+    and the organisation's plan, whichever is shortest."""
+    limits = [requested or settings.runtime_max_call_seconds, settings.runtime_max_call_seconds]
+    if (plan_limit := billing.max_call_seconds(db, tenant_id=tenant_id)) is not None:
+        limits.append(plan_limit)
+    return min(limits)
 
 
 # ------------------------------------------------------- the worker's view

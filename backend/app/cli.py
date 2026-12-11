@@ -18,16 +18,21 @@ Two rules shape this module:
 from __future__ import annotations
 
 import argparse
+import asyncio
 import getpass
 import sys
+from decimal import Decimal
 from typing import Optional
 
 from sqlalchemy import func, select
 
 from app.core.security import hash_password, password_policy_error
 from app.db.session import session_scope
-from app.models import Role, Tenant, TenantSettings, TenantStatus, User
+from app.core.config import settings
+from app.models import BillingMode, Plan, Role, Tenant, TenantSettings, TenantStatus, User
+from app.providers.stripe import StripeClient
 from app.services import auth as auth_service
+from app.services import billing as billing_service
 
 
 def _fail(message: str) -> None:
@@ -274,6 +279,67 @@ def cmd_check(args: argparse.Namespace) -> None:
 
 
 # --------------------------------------------------------------------- parser
+def cmd_sync_plans(args: argparse.Namespace) -> None:
+    """Create a monthly price in Stripe for each plan sold online that lacks one.
+
+    Safe to repeat: a plan already linked is left alone, and each price is
+    created under an idempotency key, so an interrupted run does not duplicate.
+    """
+    if not settings.stripe_secret_key.get_secret_value():
+        _fail("STRIPE_SECRET_KEY is not set")
+    client = StripeClient(settings.stripe_secret_key.get_secret_value())
+
+    with session_scope() as db:
+        plans = db.execute(select(Plan).order_by(Plan.sort_order, Plan.id)).scalars().all()
+        for plan in plans:
+            if plan.stripe_price_id:
+                print(f"{plan.code}: already linked")
+                continue
+            if not plan.monthly_price or plan.monthly_price <= 0:
+                print(f"{plan.code}: not sold online (no monthly price)")
+                continue
+            amount_minor = int((plan.monthly_price * 100).to_integral_value())
+            plan.stripe_price_id = asyncio.run(
+                client.create_monthly_price(
+                    plan_code=plan.code,
+                    name=plan.name,
+                    description=plan.description,
+                    amount_minor=amount_minor,
+                    currency=plan.currency,
+                )
+            )
+            db.flush()
+            print(f"{plan.code}: linked to a {plan.currency} {Decimal(amount_minor) / 100:.2f} monthly price")
+
+
+def cmd_set_billing(args: argparse.Namespace) -> None:
+    """Choose how an organisation pays: invoiced directly, or a self-serve plan."""
+    with session_scope() as db:
+        tenant = db.execute(
+            select(Tenant).where(
+                (Tenant.slug == args.organisation)
+                | (Tenant.id == (int(args.organisation) if args.organisation.isdigit() else -1))
+            )
+        ).scalar_one_or_none()
+        if tenant is None:
+            _fail(f"no organisation {args.organisation}")
+        account = billing_service.get_account(db, tenant_id=tenant.id)
+        account.mode = BillingMode(args.mode.replace("-", "_"))
+        if args.plan:
+            plan = db.execute(select(Plan).where(Plan.code == args.plan)).scalar_one_or_none()
+            if plan is None:
+                _fail(f"no plan {args.plan}")
+            account.plan_id = plan.id
+        elif account.mode is BillingMode.SELF_SERVE and account.plan_id is None:
+            account.plan_id = billing_service.default_plan(db).id
+        elif account.mode is BillingMode.MANAGED:
+            account.plan_id = None  # invoiced: no plan applies
+        db.flush()
+        db.refresh(account)
+        plan_name = account.plan.name if account.plan_id and account.plan else "no plan"
+        print(f"{tenant.name}: {account.mode.value.replace('_', '-')}, {plan_name}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m app.cli",
@@ -316,6 +382,19 @@ def build_parser() -> argparse.ArgumentParser:
         "check", help="report what this deployment can and cannot do"
     )
     check.set_defaults(func=cmd_check)
+
+    sync = subcommands.add_parser(
+        "sync-plans", help="create Stripe prices for plans sold online"
+    )
+    sync.set_defaults(func=cmd_sync_plans)
+
+    billing = subcommands.add_parser(
+        "set-billing", help="invoice an organisation directly, or put it on a plan"
+    )
+    billing.add_argument("organisation", help="organisation slug or id")
+    billing.add_argument("--mode", choices=["managed", "self-serve"], required=True)
+    billing.add_argument("--plan", help="plan code, for a self-serve organisation")
+    billing.set_defaults(func=cmd_set_billing)
 
     return parser
 

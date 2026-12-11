@@ -522,3 +522,23 @@ async def engine_event(
             error=info.error,
         )
     return {"received": True}
+
+
+@router.post("/stripe", include_in_schema=False)
+async def stripe_event(
+    request: Request,
+    db: DbSession,
+    stripe_signature: Annotated[Optional[str], Header()] = None,
+) -> dict:
+    """Payments: plans bought, renewed, failed or cancelled, and credit bought.
+
+    The only way money reaches a wallet. Verified against the endpoint's
+    signing secret over the raw body, and applied once per event id.
+    """
+    from app.providers import stripe
+    from app.services import payments
+
+    event = stripe.verify_webhook(await request.body(), stripe_signature)
+    applied = payments.apply_event(db, event)
+    logger.info("stripe_event id=%s type=%s applied=%s", event.get("id"), event.get("type"), applied)
+    return {"received": True}

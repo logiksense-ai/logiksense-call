@@ -116,8 +116,12 @@ export const automations = {
 };
 
 export const billing = {
-  wallet: (options) => api.get('/billing/wallet', options),
+  account: (options) => api.get('/billing/account', options),
   transactions: (query, options) => api.get('/billing/transactions', { ...options, query }),
+  // Each returns { url } for the hosted payment page; the browser goes there.
+  checkoutPlan: (planCode) => api.post('/billing/checkout/plan', { plan_code: planCode }),
+  checkoutCredit: (amount) => api.post('/billing/checkout/credit', { amount }),
+  portal: () => api.post('/billing/portal'),
 };
 
 export const settings = {

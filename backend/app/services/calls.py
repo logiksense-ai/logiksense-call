@@ -163,7 +163,7 @@ async def place_call(
     *,
     call: Call,
     agent: AgentSpec,
-    billing_user_id: int,
+    placed_by_user_id: int,
     from_number_id_override: Optional[str] = None,
     caller_name: Optional[str] = None,
     max_duration_seconds: Optional[int] = None,
@@ -174,7 +174,7 @@ async def place_call(
     then left in a terminal state that explains itself. A short balance does
     not stop the dial.
     """
-    billing.authorise_call(db, call=call, user_id=billing_user_id)
+    billing.authorise_call(db, call=call, user_id=placed_by_user_id)
     db.commit()
 
     provider = get_voice_provider(db, call.tenant_id, call.provider)

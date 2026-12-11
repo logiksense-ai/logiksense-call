@@ -176,6 +176,8 @@ class Settings(BaseSettings):
     email_from: str = "no-reply@localhost"
 
     # -------------------------------------------------------------- dialling
+    #: Per connected minute on a managed (invoiced) account, for the invoice.
+    #: Self-serve accounts are priced by their plan instead.
     call_credit_cost: float = 0.50
     dialer_enabled: bool = True
     dialer_poll_interval_seconds: float = 2.0
@@ -205,11 +207,25 @@ class Settings(BaseSettings):
     # every matching event inside the transaction that produced it.
     automation_max_rules_per_tenant: int = 50
 
+    # --------------------------------------------------------------- billing
+    # Self-serve plans and prepaid credit are sold through Stripe. Without a
+    # key the platform still meters usage; only buying is unavailable.
+    stripe_secret_key: SecretStr = SecretStr("")
+    stripe_webhook_secret: SecretStr = SecretStr("")
+    #: Prepaid credit a customer can buy, in whole units of the plan currency.
+    billing_topup_amounts: Annotated[list[str], NoDecode] = Field(default_factory=lambda: ["20", "50", "100"])
+    #: Days calling continues after a renewal fails, before it pauses.
+    billing_grace_days: int = 3
+    #: Minutes of extra usage held from credit when a call over the plan's
+    #: minutes starts; the call's real length is settled when it ends.
+    billing_overage_hold_minutes: int = 5
+
     # ---------------------------------------------------------- normalisers
     @field_validator(
         "cors_allowed_origins",
         "credential_encryption_keys",
         "outbound_http_allowed_hosts",
+        "billing_topup_amounts",
         mode="before",
     )
     @classmethod
@@ -309,6 +325,20 @@ class Settings(BaseSettings):
             and self.livekit_api_secret.get_secret_value()
             and self.runtime_shared_secret.get_secret_value()
         )
+
+    @property
+    def stripe_configured(self) -> bool:
+        """Plans and credit can be bought; both secrets are needed, because a
+        payment that cannot be confirmed by webhook is never credited."""
+        return bool(
+            self.stripe_secret_key.get_secret_value() and self.stripe_webhook_secret.get_secret_value()
+        )
+
+    @property
+    def topup_amounts(self) -> list[int]:
+        """The credit packs offered, smallest first; malformed entries dropped."""
+        amounts = {int(value) for value in self.billing_topup_amounts if str(value).strip().isdigit()}
+        return sorted(amount for amount in amounts if amount > 0)
 
     @property
     def recordings_configured(self) -> bool:

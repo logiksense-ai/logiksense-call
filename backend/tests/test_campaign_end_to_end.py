@@ -35,7 +35,9 @@ from app.models import (
     Wallet,
 )
 from app.providers.base import CallSnapshot, PlacedCall
-from app.services import billing, calls as call_service, dialer, reputation
+from app.services import billing
+from app.services import calls as call_service, dialer, reputation
+from tests.conftest import pay_from_credit
 from tests.fictional_numbers import MOBILES
 
 # Dialling depends on the calling-hours law, so on the clock: pin it.
@@ -90,8 +92,9 @@ def campaign_world(db, tenant_factory, user_factory):
     tenant = tenant_factory("Solar Co")
     owner = user_factory(tenant, Role.ADMIN)
 
-    wallet = billing.get_or_create_wallet(db, tenant_id=tenant.id, user_id=owner.id)
+    wallet = billing.get_wallet(db, tenant_id=tenant.id)
     wallet.balance = Decimal("50.0000")
+    pay_from_credit(db, tenant.id)
 
     caller_id = PhoneNumber(
         tenant_id=tenant.id,
@@ -218,15 +221,15 @@ async def test_credit_is_held_at_dial_and_settled_on_the_real_duration(
 
     wallet = campaign_world["wallet"]
     db.refresh(wallet)
-    assert wallet.balance == Decimal("49.5000"), "one call's credit is held"
+    assert wallet.balance == Decimal("49.0000"), "one call's credit is held"
 
     call = db.query(Call).one()
     _complete(db, call, reason="customer-ended-call", duration=150)
 
     db.refresh(wallet)
     assert call.outcome is CallOutcome.ANSWERED_HUMAN
-    assert call.cost_credits == Decimal("1.5000"), "three minutes at the per-minute rate"
-    assert wallet.balance == Decimal("48.5000")
+    assert call.cost_credits == Decimal("0.6000"), "three minutes at the plan's rate"
+    assert wallet.balance == Decimal("49.4000")
 
     transaction = db.query(Transaction).one()
     assert transaction.status is TransactionStatus.COMPLETED
@@ -245,18 +248,18 @@ async def test_an_unanswered_call_costs_nothing(db, campaign_world, stub):
 
 
 @pytest.mark.asyncio
-async def test_a_short_balance_does_not_stop_dialling(db, campaign_world, stub):
-    campaign_world["wallet"].balance = Decimal("1.0000")  # enough for two holds
+async def test_when_credit_runs_out_the_rest_wait_and_say_why(db, campaign_world, stub):
+    campaign_world["wallet"].balance = Decimal("1.0000")  # one call's hold
     db.flush()
 
     result = await dialer.run_once(db, worker_id="w1", batch_size=10)
 
-    assert result.dialled == 5
-    assert len(stub.placed) == 5
-    assert not any(
-        lead.status_reason == dialer.SkipReason.NO_CREDIT
-        for lead in db.query(CampaignLead).all()
-    )
+    assert result.dialled == 1
+    assert len(stub.placed) == 1
+    waiting = [lead for lead in db.query(CampaignLead).all() if lead.status is LeadStatus.PENDING]
+    assert len(waiting) == 4
+    assert all("Add credit or upgrade" in lead.status_reason for lead in waiting)
+    assert all(lead.next_attempt_at is not None for lead in waiting), "retried later, not abandoned"
 
 
 # ============================================================== lead lifecycle

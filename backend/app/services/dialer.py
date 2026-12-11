@@ -92,7 +92,6 @@ class SkipReason:
         "law allows for this contact."
     )
     NO_CALLER_ID = "No healthy caller ID is available for this destination."
-    NO_CREDIT = "Not enough credit to place the call."
     NO_AGENT = "The campaign has no agent configured."
     NO_CALLING_DAYS = (
         "The campaign has no calling days selected, so no contact can be called."
@@ -650,13 +649,13 @@ async def dial_lead(db: Session, *, lead: CampaignLead, campaign: Campaign) -> b
             release_lead(db, lead, status=LeadStatus.PENDING, reason=SkipReason.NO_CALLER_ID)
             return False
 
-    billing_user_id = campaign.created_by_user_id
-    if billing_user_id is None:
+    placed_by_user_id = campaign.created_by_user_id
+    if placed_by_user_id is None:
         release_lead(
             db,
             lead,
             status=LeadStatus.PENDING,
-            reason="The campaign has no owner to bill. Reassign it.",
+            reason="The campaign has no owner to place its calls. Reassign it.",
         )
         return False
 
@@ -669,7 +668,7 @@ async def dial_lead(db: Session, *, lead: CampaignLead, campaign: Campaign) -> b
         customer=customer,
         campaign=campaign,
         lead=lead,
-        initiated_by_user_id=billing_user_id,
+        initiated_by_user_id=placed_by_user_id,
     )
     call.process_id = agent.process_id
 
@@ -686,13 +685,14 @@ async def dial_lead(db: Session, *, lead: CampaignLead, campaign: Campaign) -> b
             # dropped — which is exactly what happened to the campaign's chosen
             # voice: resolve_agent set it and this call threw it away.
             agent=replace(agent, context=process_service.call_variables(customer, campaign=campaign)),
-            billing_user_id=billing_user_id,
+            placed_by_user_id=placed_by_user_id,
             from_number_id_override=provider_number_id(db, campaign, caller_id),
             caller_name=customer.full_name or None,
         )
     except PaymentRequiredError as exc:
+        # The plan or credit says no; the reason is the one the operator acts on.
         release_lead(
-            db, lead, status=LeadStatus.PENDING, reason=SkipReason.NO_CREDIT,
+            db, lead, status=LeadStatus.PENDING, reason=exc.message,
             retry_at=datetime.now(timezone.utc) + timedelta(minutes=30),
         )
         db.commit()

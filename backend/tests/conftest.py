@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import tempfile
 from datetime import datetime as _datetime, timezone as _timezone
+from decimal import Decimal
 from pathlib import Path
 
 from cryptography.fernet import Fernet
@@ -43,7 +44,39 @@ from sqlalchemy.orm import Session, sessionmaker  # noqa: E402
 
 from app.db.base import Base  # noqa: E402
 import app.models  # noqa: F401,E402  — registers every table
-from app.models import Role, Tenant, TenantStatus, User  # noqa: E402
+from app.models import BillingAccount, BillingMode, Plan, Role, Tenant, TenantStatus, User  # noqa: E402
+
+#: The plan catalogue every test database starts with. Fixture values: tests
+#: assert against these, never against whatever prices are on sale.
+TEST_PLANS = (
+    dict(code="free", name="Free", monthly_price=Decimal("0"), included_minutes=15,
+         overage_per_minute=None, max_call_seconds=300, outbound_campaigns=False, is_default=True, sort_order=0),
+    dict(code="starter", name="Starter", monthly_price=Decimal("59"), included_minutes=250,
+         overage_per_minute=Decimal("0.25"), max_call_seconds=900, outbound_campaigns=False, sort_order=1),
+    dict(code="growth", name="Growth", monthly_price=Decimal("159"), included_minutes=1000,
+         overage_per_minute=Decimal("0.20"), max_call_seconds=1200, outbound_campaigns=True, sort_order=2),
+)
+
+
+def pay_from_credit(db, tenant_id: int) -> None:
+    """Put an organisation where every connected minute is paid from credit:
+    a plan with campaigns and an overage rate, and no included minutes. Each
+    call then holds credit when it starts and settles on its real length."""
+    from sqlalchemy import select
+
+    from app.services import billing
+
+    account = billing.get_account(db, tenant_id=tenant_id)
+    account.mode = BillingMode.SELF_SERVE
+    account.plan_id = db.execute(select(Plan.id).where(Plan.code == "growth")).scalar_one()
+    account.included_minutes_override = 0
+    db.flush()
+
+
+def seed_plans(engine) -> None:
+    with Session(engine) as session:
+        session.add_all(Plan(**plan) for plan in TEST_PLANS)
+        session.commit()
 
 
 @pytest.fixture(scope="session")
@@ -61,6 +94,7 @@ def engine():
         cursor.close()
 
     Base.metadata.create_all(eng)
+    seed_plans(eng)
     yield eng
     eng.dispose()
     if _TMP_DB.exists():
@@ -97,6 +131,10 @@ def tenant_factory(db):
             status=TenantStatus.ACTIVE,
         )
         db.add(tenant)
+        db.flush()
+        # As every organisation that predates plans: invoiced, never blocked.
+        # Billing tests put an organisation on a plan themselves.
+        db.add(BillingAccount(tenant_id=tenant.id, mode=BillingMode.MANAGED))
         db.flush()
         return tenant
 
@@ -163,6 +201,7 @@ def api(tmp_path, monkeypatch):
         cursor.close()
 
     Base.metadata.create_all(engine)
+    seed_plans(engine)
     Session = _sessionmaker(bind=engine, future=True)
 
     def _override():

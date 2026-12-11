@@ -458,7 +458,7 @@ async def manual_dial(data: ManualCallRequest, scope: Scope) -> CallDetailOut:
         # Only the context differs from what was resolved above; rebuilding the
         # spec by hand is how a field added to it later gets silently dropped.
         agent=replace(agent, context=variables),
-        billing_user_id=scope.user_id,
+        placed_by_user_id=scope.user_id,
         from_number_id_override=(
             (settings_row.vapi_phone_number_id or "").strip() or None
             if settings_row and provider is Provider.VAPI

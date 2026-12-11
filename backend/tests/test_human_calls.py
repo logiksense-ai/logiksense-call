@@ -113,6 +113,7 @@ def org(api, twilio):
     number assigned to them, a shared Twilio number, and a contact."""
     from app.core.security import encrypt_secret, hash_password
     from app.models import Customer, Tenant, TenantStatus, User, Wallet
+    from tests.conftest import pay_from_credit
 
     db = api.db
     tenant = Tenant(name="Human Co", slug="human-co", status=TenantStatus.ACTIVE)
@@ -155,7 +156,8 @@ def org(api, twilio):
     )
     db.add(customer)
     db.flush()
-    db.add(Wallet(tenant_id=tenant.id, user_id=agent.id, balance=Decimal("20.00")))
+    db.add(Wallet(tenant_id=tenant.id, balance=Decimal("20.00")))
+    pay_from_credit(db, tenant.id)
     db.commit()
     return SimpleNamespace(tenant=tenant, agent=agent, other=other, mine=mine, shared=shared, lees=lees, customer=customer, db=db)
 

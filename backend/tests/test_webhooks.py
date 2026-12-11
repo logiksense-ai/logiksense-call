@@ -241,7 +241,7 @@ def _pending(db, event):
 
 def test_a_finished_call_raises_call_completed_with_the_api_shape(db, subscribed):
     tenant, owner = subscribed["tenant"], subscribed["owner"]
-    billing.get_or_create_wallet(db, tenant_id=tenant.id, user_id=owner.id)
+    billing.get_wallet(db, tenant_id=tenant.id)
     call = Call(
         tenant_id=tenant.id, provider=Provider.SIGNALWIRE, provider_call_id="wh-1",
         direction=CallDirection.OUTBOUND, to_number="+61491570156", status=CallStatus.IN_PROGRESS,
@@ -270,7 +270,7 @@ def test_a_finished_call_raises_call_completed_with_the_api_shape(db, subscribed
 def test_a_redelivered_provider_webhook_raises_the_event_once(db, subscribed):
     """finalise runs once per call; so must the event."""
     tenant, owner = subscribed["tenant"], subscribed["owner"]
-    billing.get_or_create_wallet(db, tenant_id=tenant.id, user_id=owner.id)
+    billing.get_wallet(db, tenant_id=tenant.id)
     call = Call(
         tenant_id=tenant.id, provider=Provider.SIGNALWIRE, provider_call_id="wh-2",
         direction=CallDirection.OUTBOUND, to_number="+61491570156", status=CallStatus.IN_PROGRESS,
@@ -304,7 +304,7 @@ def test_the_balance_crossing_the_threshold_raises_wallet_low_once(db, subscribe
     tenant, owner = subscribed["tenant"], subscribed["owner"]
     row = db.execute(select(TenantSettings)).scalar_one()
     row.low_balance_threshold = Decimal("10")
-    wallet = billing.get_or_create_wallet(db, tenant_id=tenant.id, user_id=owner.id)
+    wallet = billing.get_wallet(db, tenant_id=tenant.id)
     wallet.balance = Decimal("12")
     db.flush()
 
@@ -321,7 +321,7 @@ def test_the_balance_crossing_the_threshold_raises_wallet_low_once(db, subscribe
 
 def test_no_threshold_means_no_alert(db, subscribed):
     tenant, owner = subscribed["tenant"], subscribed["owner"]
-    wallet = billing.get_or_create_wallet(db, tenant_id=tenant.id, user_id=owner.id)
+    wallet = billing.get_wallet(db, tenant_id=tenant.id)
     wallet.balance = Decimal("5")
     db.flush()
     billing._apply_delta(db, wallet.id, Decimal("-4"))

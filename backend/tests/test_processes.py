@@ -315,6 +315,9 @@ def test_a_vapi_campaign_will_not_start_on_a_process_not_yet_in_vapi(api):
     api.client.put("/api/v1/settings", headers=auth, json={"vapi_api_key": "vapi_test_key"})
     process = api.client.post("/api/v1/processes", headers=auth, json=_process_body()).json()
     tenant_id = api.db.query(TenantSettings).first().tenant_id
+    from tests.conftest import pay_from_credit
+
+    pay_from_credit(api.db, tenant_id)               # a plan that includes campaigns
     campaign = Campaign(tenant_id=tenant_id, name="Run", provider=Provider.VAPI, process_id=process["id"], status=CampaignStatus.DRAFT, created_by_user_id=1)
     api.db.add(campaign)
     api.db.flush()

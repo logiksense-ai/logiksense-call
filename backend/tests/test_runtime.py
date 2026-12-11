@@ -123,7 +123,7 @@ def _world(db):
     )
     db.add_all([number, process])
     db.flush()
-    wallet = billing.get_or_create_wallet(db, tenant_id=tenant.id, user_id=owner.id)
+    wallet = billing.get_wallet(db, tenant_id=tenant.id)
     wallet.balance = Decimal("20.0000")
     db.commit()
     return tenant, owner, number, process, trunk
@@ -141,7 +141,7 @@ async def _place(db, tenant, owner, number, process, **context) -> Call:
     call.process_id = process.id  # as the dialer does
     db.commit()
     return await call_service.place_call(
-        db, call=call, agent=_agent(process, **context), billing_user_id=owner.id
+        db, call=call, agent=_agent(process, **context), placed_by_user_id=owner.id
     )
 
 
@@ -477,6 +477,45 @@ def test_an_inbound_call_is_answered_by_the_numbers_agent(api):
     assert _report(api.client, job["reference"], {"type": "ended", "answered": True,
                                                    "duration_seconds": 30,
                                                    "ended_reason": "agent-ended-call"}).status_code == 200
+
+
+def test_an_inbound_call_runs_no_longer_than_the_plan_allows(api):
+    from app.models import BillingAccount, BillingMode
+    from tests.conftest import pay_from_credit
+
+    tenant, _owner, number, process, _trunk = _world(api.db)
+    number.inbound_policy = NumberInboundPolicy.AI
+    number.process_id = process.id
+    api.db.add(BillingAccount(tenant_id=tenant.id, mode=BillingMode.MANAGED))
+    api.db.commit()
+    # Invoiced directly: only the platform's ceiling applies.
+    assert _inbound(api.client, "+61255504567").json()["max_duration_seconds"] == settings.runtime_max_call_seconds
+
+    pay_from_credit(api.db, tenant.id)              # a plan capping calls at 20 minutes
+    api.db.commit()
+    expected = min(1200, settings.runtime_max_call_seconds)
+    assert _inbound(api.client, "+61255504567").json()["max_duration_seconds"] == expected
+
+
+def test_an_organisation_whose_calling_is_paused_does_not_answer(api):
+    from datetime import datetime, timedelta, timezone
+
+    from app.models import AccountStatus
+    from app.services import billing
+    from tests.conftest import pay_from_credit
+
+    tenant, _owner, number, process, _trunk = _world(api.db)
+    number.inbound_policy = NumberInboundPolicy.AI
+    number.process_id = process.id
+    pay_from_credit(api.db, tenant.id)
+    account = billing.get_account(api.db, tenant_id=tenant.id)
+    account.status = AccountStatus.PAST_DUE
+    account.payment_failed_at = datetime.now(timezone.utc) - timedelta(days=30)
+    api.db.commit()
+
+    response = _inbound(api.client, "+61255504567")
+    assert response.status_code == 402
+    assert api.db.query(Call).count() == 0, "nothing is recorded for a call that was not taken"
 
 
 def test_a_number_not_set_up_for_the_agent_is_not_answered_by_it(api):

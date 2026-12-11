@@ -27,7 +27,7 @@ vi.mock('../api/endpoints', () => ({
   numbers: { list: vi.fn(), providers: vi.fn(), available: vi.fn(), capabilities: vi.fn(), setInbound: vi.fn(), assign: vi.fn() },
   carriers: { registration: vi.fn(), states: vi.fn(), addAddress: vi.fn(), addOwner: vi.fn(), select: vi.fn(), balance: vi.fn() },
   automations: { events: vi.fn(), list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn(), runs: vi.fn() },
-  billing: { wallet: vi.fn(), transactions: vi.fn() },
+  billing: { account: vi.fn(), transactions: vi.fn(), checkoutPlan: vi.fn(), checkoutCredit: vi.fn(), portal: vi.fn() },
   settings: { get: vi.fn(), update: vi.fn(), engines: vi.fn(), webhookEvents: vi.fn(), webhookDeliveries: vi.fn(), redeliverWebhook: vi.fn(), testWebhook: vi.fn() },
   apiKeys: { list: vi.fn(), create: vi.fn(), revoke: vi.fn() },
   stats: { overview: vi.fn(), callSeries: vi.fn(), outcomes: vi.fn(), agents: vi.fn() },
@@ -238,39 +238,106 @@ describe('dashboard', () => {
 });
 
 // ================================================================== billing
+const PLANS = [
+  { code: 'free', name: 'Free', description: null, monthly_price: '0', currency: 'AUD', included_minutes: 15,
+    overage_per_minute: null, max_call_minutes: 5, outbound_campaigns: false, purchasable: false },
+  { code: 'starter', name: 'Starter', description: null, monthly_price: '59', currency: 'AUD', included_minutes: 250,
+    overage_per_minute: '0.25', max_call_minutes: 15, outbound_campaigns: false, purchasable: true },
+  { code: 'enterprise', name: 'Enterprise', description: null, monthly_price: null, currency: 'AUD',
+    included_minutes: 5000, overage_per_minute: '0.15', max_call_minutes: 60, outbound_campaigns: true,
+    purchasable: false },
+];
+
+function selfServe(overrides = {}) {
+  return {
+    mode: 'self_serve',
+    status: 'active',
+    paused_reason: null,
+    grace_ends_at: null,
+    plan: PLANS[1],
+    usage: { period_start: '2026-12-01T00:00:00Z', period_end: '2027-01-01T00:00:00Z',
+      included_minutes: 250, used_minutes: 40, remaining_minutes: 210 },
+    credit_balance: '25.0000',
+    currency: 'AUD',
+    invoiced_rate_per_minute: null,
+    plans: PLANS,
+    topup_amounts: [20, 50, 100],
+    payments_available: true,
+    can_manage_billing: true,
+    subscribed: false,
+    ...overrides,
+  };
+}
+
 describe('billing', () => {
   beforeEach(() => {
-    endpoints.billing.wallet.mockResolvedValue({
-      balance: '25.0000',
-      currency: 'AUD',
-      price_per_minute: '0.5000',
-      estimated_minutes_remaining: 50,
-    });
+    endpoints.billing.account.mockResolvedValue(selfServe());
     endpoints.billing.transactions.mockResolvedValue(emptyPage);
   });
 
-  it('makes no claim about Stripe or PCI compliance', async () => {
+  it('shows the plan, the minutes used of those included, and the credit', async () => {
+    renderPage(<BillingPage />);
+    expect(await screen.findByRole('progressbar', { name: /included minutes used/i })).toHaveAttribute(
+      'aria-valuenow',
+      '40',
+    );
+    expect(screen.getByText('of 250', { exact: false })).toBeInTheDocument();
+    expect(screen.getByText(/^A?\$25\.00$/)).toBeInTheDocument();
+    expect(screen.getByText(/Pays for minutes past the plan, at A?\$0\.25 \/ min/)).toBeInTheDocument();
+  });
+
+  it('never names the payment provider or claims certifications', async () => {
     renderPage(<BillingPage />);
     await screen.findByText(/How charging works/i);
 
     expect(screen.queryByText(/Stripe/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/PCI Compliant/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/AES-256/i)).not.toBeInTheDocument();
-    expect(
-      screen.queryByText(/financial data never touches our servers/i),
-    ).not.toBeInTheDocument();
   });
 
-  it('offers no self-service top-up, because there is no payment provider', async () => {
+  it('only offers plans that can be bought, and a priced-by-arrangement one as such', async () => {
     renderPage(<BillingPage />);
     await screen.findByText(/How charging works/i);
 
-    expect(screen.queryByRole('button', { name: /top up/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Choose Free' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Choose Starter' })).not.toBeInTheDocument(); // current
+    expect(screen.queryByRole('button', { name: 'Choose Enterprise' })).not.toBeInTheDocument();
+    expect(screen.getByText('Talk to us')).toBeInTheDocument();
   });
 
-  it('shows the rate the server actually charges', async () => {
+  it('sends an admin to the hosted checkout for credit', async () => {
+    endpoints.billing.checkoutCredit.mockResolvedValue({ url: 'https://checkout.example/session' });
+    const assign = vi.fn();
+    const original = window.location;
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...original, assign } });
+    try {
+      renderPage(<BillingPage />);
+      await userEvent.click(await screen.findByRole('button', { name: /^Add A?\$50\.00$/ }));
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('https://checkout.example/session'));
+      expect(endpoints.billing.checkoutCredit).toHaveBeenCalledWith(50);
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original });
+    }
+  });
+
+  it('says plainly when calling is paused', async () => {
+    endpoints.billing.account.mockResolvedValue(
+      selfServe({ status: 'unpaid', paused_reason: 'Calling is paused because the last invoice wasn’t paid.' }),
+    );
     renderPage(<BillingPage />);
-    expect(await screen.findByText(/\$0\.50 \/ min/)).toBeInTheDocument();
+    expect(await screen.findByText('Calling is paused')).toBeInTheDocument();
+  });
+
+  it('shows an invoiced organisation its rate, with no plans or credit to buy', async () => {
+    endpoints.billing.account.mockResolvedValue(
+      selfServe({ mode: 'managed', plan: null, plans: [], topup_amounts: [], payments_available: false,
+        can_manage_billing: false, invoiced_rate_per_minute: '0.5000' }),
+    );
+    renderPage(<BillingPage />);
+    expect(await screen.findByText(/A?\$0\.50 \/ min/)).toBeInTheDocument();
+    expect(screen.queryByText('Plans')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Add \$/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Manage billing/ })).not.toBeInTheDocument();
   });
 });
 

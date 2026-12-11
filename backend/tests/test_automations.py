@@ -41,7 +41,7 @@ def org(db, tenant_factory, user_factory, monkeypatch):
     monkeypatch.setattr("app.workers.dialer.request_pass", lambda: False)
     tenant = tenant_factory()
     owner = user_factory(tenant, Role.ADMIN)
-    billing.get_or_create_wallet(db, tenant_id=tenant.id, user_id=owner.id)
+    billing.get_wallet(db, tenant_id=tenant.id)
     contact = Customer(
         tenant_id=tenant.id, external_id="C-1", first_name="Marcus", last_name="Vance",
         phone_raw="+61491570156", phone_e164="+61491570156", status="new",

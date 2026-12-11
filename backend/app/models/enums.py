@@ -283,6 +283,29 @@ class TransactionType(StrEnum):
     ADJUSTMENT = "adjustment"
 
 
+class BillingMode(StrEnum):
+    """How an organisation pays.
+
+    ``managed`` accounts are invoiced outside the platform: usage is metered
+    and priced for the invoice, but never blocks a call. ``self_serve``
+    accounts buy a plan and prepaid credit through the payment provider.
+    """
+
+    MANAGED = "managed"
+    SELF_SERVE = "self_serve"
+
+
+class AccountStatus(StrEnum):
+    """Where a self-serve subscription stands, as the payment provider reports it."""
+
+    ACTIVE = "active"
+    #: A renewal failed; calling continues through the grace period.
+    PAST_DUE = "past_due"
+    #: The provider gave up retrying; calling is paused until it is paid.
+    UNPAID = "unpaid"
+    CANCELED = "canceled"
+
+
 class TransactionStatus(StrEnum):
     PENDING = "pending"
     COMPLETED = "completed"
