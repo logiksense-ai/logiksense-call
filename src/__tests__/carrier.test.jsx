@@ -38,9 +38,7 @@ vi.mock('../api/endpoints', () => ({
     registration: vi.fn(),
     addAddress: vi.fn(),
     addOwner: vi.fn(),
-    select: vi.fn(),
     states: vi.fn(),
-    balance: vi.fn(),
   },
 }));
 
@@ -84,7 +82,6 @@ beforeEach(() => {
   numbersApi.providers.mockResolvedValue(['australian']);
   numbersApi.capabilities.mockResolvedValue(CRAZYTEL);
   carriersApi.states.mockResolvedValue(['NSW', 'VIC', 'QLD']);
-  carriersApi.balance.mockResolvedValue(5);
 });
 
 async function openBuyDialog() {
@@ -148,16 +145,6 @@ describe('search controls follow the carrier', () => {
 });
 
 describe('money', () => {
-  it('shows the carrier balance the fees come out of', async () => {
-    await openBuyDialog();
-
-    const line = await screen.findByTestId('carrier-balance');
-    expect(line).toHaveTextContent(/Australian network balance/);
-    expect(line).not.toHaveTextContent(/crazytel/i);
-    expect(line).toHaveTextContent(/5\.00/);
-    expect(line).toHaveTextContent(/not from your platform credit/i);
-  });
-
   it('shows the setup fee beside the monthly fee', async () => {
     numbersApi.available.mockResolvedValue([
       { phone_number: '+61255503000', friendly_name: '', locality: 'Sydney', region: 'NSW', country: 'AU', monthly_cost: 7.95, capabilities: { number_type: 'geographic', setup_fee: 15 } },
@@ -271,9 +258,9 @@ describe('registration gate', () => {
 });
 
 describe('registering with the carrier', () => {
-  const empty = { address_id: null, person_id: null, addresses: [], owners: [] };
+  const empty = { address_id: null, person_id: null, address: null, owner: null };
 
-  it('says nothing is registered rather than showing an empty dropdown', async () => {
+  it('says nothing is registered yet, and offers to add both', async () => {
     carriersApi.registration.mockResolvedValue(empty);
 
     render(
@@ -283,14 +270,17 @@ describe('registering with the carrier', () => {
     );
 
     expect(await screen.findAllByText(/None registered yet/i)).toHaveLength(2);
+    expect(screen.getByRole('button', { name: /Add a service address/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Add an account holder/i })).toBeInTheDocument();
+    expect(screen.queryByText(/numbers can be bought/i)).not.toBeInTheDocument();
   });
 
-  it('confirms when registration is complete', async () => {
+  it('shows the organisation\'s own registration and confirms it is complete', async () => {
     carriersApi.registration.mockResolvedValue({
       address_id: '1',
       person_id: '2',
-      addresses: [{ id: '1', nickname: 'Head office' }],
-      owners: [{ id: '2', nickname: 'Acme Pty Ltd' }],
+      address: { id: '1', street_number_first: '8', street_name: 'Example', street_type: 'Street', city: 'Sydney', state: 'NSW', postcode: '2000' },
+      owner: { id: '2', nickname: 'Acme Pty Ltd' },
     });
 
     render(
@@ -300,20 +290,18 @@ describe('registering with the carrier', () => {
     );
 
     expect(await screen.findByText(/numbers can be bought/i)).toBeInTheDocument();
+    expect(screen.getByText('8 Example Street, Sydney, NSW, 2000')).toBeInTheDocument();
+    expect(screen.getByText('Acme Pty Ltd')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Replace service address/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Replace account holder/i })).toBeInTheDocument();
   });
 
-  it('sends only the side that was chosen, so the address can be picked before the holder', async () => {
+  it('does not call a registration complete when the network no longer holds it', async () => {
     carriersApi.registration.mockResolvedValue({
-      address_id: null,
-      person_id: null,
-      addresses: [{ id: '52c9', nickname: 'Unit 1, 8 Kathy Ct' }],
-      owners: [{ id: '1bbf', given_name: 'Bipin', last_name: 'Panjari' }],
-    });
-    carriersApi.select.mockResolvedValue({
-      address_id: '52c9',
-      person_id: null,
-      addresses: [{ id: '52c9', nickname: 'Unit 1, 8 Kathy Ct' }],
-      owners: [{ id: '1bbf', given_name: 'Bipin', last_name: 'Panjari' }],
+      address_id: '1',
+      person_id: '2',
+      address: null,
+      owner: { id: '2', nickname: 'Acme Pty Ltd' },
     });
 
     render(
@@ -322,39 +310,8 @@ describe('registering with the carrier', () => {
       </StrictMode>,
     );
 
-    await userEvent.selectOptions(await screen.findByLabelText(/Service address/i), '52c9');
-
-    await waitFor(() => expect(carriersApi.select).toHaveBeenCalled());
-    expect(carriersApi.select.mock.calls[0][1]).toEqual({ address_id: '52c9' });
-  });
-
-  it('names the field when the server rejects a choice', async () => {
-    const { ApiError } = await import('../api/client');
-    carriersApi.registration.mockResolvedValue({
-      address_id: null,
-      person_id: null,
-      addresses: [{ id: '52c9', nickname: 'Unit 1, 8 Kathy Ct' }],
-      owners: [],
-    });
-    carriersApi.select.mockRejectedValue(
-      new ApiError({
-        status: 422,
-        code: 'validation_failed',
-        message: 'Some fields need attention.',
-        details: { fields: [{ field: 'address_id', message: 'That address is not registered with the carrier.' }] },
-      }),
-    );
-
-    render(
-      <StrictMode>
-        <CarrierRegistration provider="australian" />
-      </StrictMode>,
-    );
-
-    await userEvent.selectOptions(await screen.findByLabelText(/Service address/i), '52c9');
-
-    expect(await screen.findByText(/not registered with the carrier/i)).toBeInTheDocument();
-    expect(screen.getByText(/address_id:/)).toBeInTheDocument();
+    expect(await screen.findByText(/No longer on file/i)).toBeInTheDocument();
+    expect(screen.queryByText(/numbers can be bought/i)).not.toBeInTheDocument();
   });
 
   it('omits blank optional fields rather than registering empty strings', async () => {

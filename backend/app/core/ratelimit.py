@@ -58,11 +58,13 @@ TEST_SESSION_PER_USER = Limit(requests=30, window_seconds=3600)
 # General API ceiling, per authenticated tenant.
 API_PER_TENANT = Limit(requests=1200, window_seconds=60)
 
-# Carriers that publish their own per-account quota. Held a little under the
-# stated ceiling so a browsing screen cannot spend the whole minute and make
-# the organisation's next *purchase* fail with the carrier's 429 — our refusal
-# is recoverable and says so; theirs arrives mid-transaction.
-CRAZYTEL_PER_TENANT = Limit(requests=50, window_seconds=60)
+# Carriers that publish their own per-account quota (Crazytel: 60 requests a
+# minute). The platform holds one account, so every organisation draws on the
+# same minute. Held a little under the stated ceiling so a browsing screen
+# cannot spend the whole minute and make someone's next *purchase* fail with
+# the carrier's 429 — our refusal is recoverable and says so; theirs arrives
+# mid-transaction.
+CRAZYTEL_ACCOUNT = Limit(requests=50, window_seconds=60)
 
 
 class _InProcessCounter:

@@ -102,6 +102,8 @@ class Settings(BaseSettings):
 
     telnyx_api_key: SecretStr = SecretStr("")
 
+    crazytel_api_key: SecretStr = SecretStr("")
+
     signalwire_space_url: str = ""
     signalwire_project_id: str = ""
     signalwire_api_token: SecretStr = SecretStr("")
@@ -310,6 +312,10 @@ class Settings(BaseSettings):
     @property
     def telnyx_configured(self) -> bool:
         return bool(self.telnyx_api_key.get_secret_value())
+
+    @property
+    def crazytel_configured(self) -> bool:
+        return bool(self.crazytel_api_key.get_secret_value())
 
     @property
     def elevenlabs_configured(self) -> bool:

@@ -6,16 +6,13 @@ read credentials themselves.
 
 Credential ownership differs by provider and that difference is meaningful:
 
-* **Vapi and Crazytel** are tenant-owned. The organisation supplies its own API
-  key, so a missing or rejected key is reported as their configuration to fix —
-  and Crazytel's 60-request-a-minute quota is spent per organisation rather than
-  shared across the whole platform.
-* **Twilio, SignalWire, Telnyx** are platform-owned carrier accounts. Numbers
-  bought through them are allocated to tenants, so a failure is ours.
+* **Vapi** is tenant-owned. The organisation supplies its own API key, so a
+  missing or rejected key is reported as their configuration to fix.
+* **Twilio, SignalWire, Telnyx, Crazytel** are platform-owned carrier accounts.
+  Numbers bought through them are allocated to tenants, so a failure is ours.
 
-Because ownership now differs *within* the number providers as well as between
-capabilities, :func:`get_number_provider` takes a tenant the way
-:func:`get_voice_provider` always has. No call site decides whose key to use.
+:func:`get_number_provider` takes a tenant the way :func:`get_voice_provider`
+does, so no call site decides whose key to use.
 """
 from __future__ import annotations
 
@@ -59,9 +56,6 @@ NUMBER_ENGINES = {
 }
 NUMBER_PROVIDERS = tuple(NUMBER_ENGINES)
 
-#: Carriers whose credentials belong to the organisation rather than to us.
-TENANT_OWNED = (Provider.VAPI, Provider.CRAZYTEL)
-
 
 def platform_credentials(provider: Provider) -> ProviderCredentials:
     if provider is Provider.TWILIO:
@@ -77,15 +71,17 @@ def platform_credentials(provider: Provider) -> ProviderCredentials:
         )
     if provider is Provider.TELNYX:
         return ProviderCredentials(api_key=settings.telnyx_api_key.get_secret_value())
+    if provider is Provider.CRAZYTEL:
+        return ProviderCredentials(api_key=settings.crazytel_api_key.get_secret_value())
     raise ProviderNotConfiguredError(
         f"The {brand.name(provider)} is not available on this platform.", provider=provider.value
     )
 
 
-#: Where each tenant-owned provider's key is stored.
+#: Providers whose credentials belong to the organisation rather than to us,
+#: and where each one's key is stored.
 _TENANT_KEY_FIELD = {
     Provider.VAPI: "vapi_api_key",
-    Provider.CRAZYTEL: "crazytel_api_key",
 }
 
 
@@ -98,9 +94,7 @@ def tenant_credentials(db: Session, tenant_id: int, provider: Provider) -> Provi
         db.query(TenantSettings).filter(TenantSettings.tenant_id == tenant_id).one_or_none()
     )
     api_key = decrypt_secret(getattr(row, field)) if row else ""
-    return ProviderCredentials(
-        api_key=api_key or None, tenant_owned=True, tenant_id=tenant_id
-    )
+    return ProviderCredentials(api_key=api_key or None, tenant_owned=True)
 
 
 def get_voice_provider(db: Session, tenant_id: int, provider: Provider) -> VoiceProvider:
@@ -164,12 +158,12 @@ def get_twilio() -> TwilioProvider:
     return TwilioProvider(platform_credentials(Provider.TWILIO))
 
 
-def configured_number_providers(db: Session, tenant_id: int) -> list[Provider]:
-    """Which number providers this organisation can actually use.
+def configured_number_providers() -> list[Provider]:
+    """Which number providers this deployment can actually use.
 
-    Drives the provider tabs in the UI, so an operator is not offered a tab
-    that will only ever return a configuration error. Tenant-owned carriers
-    appear only once that organisation has entered a key.
+    Every one is a platform account, so the answer is the same for every
+    organisation. Drives the provider tabs in the UI, so an operator is not
+    offered a tab that will only ever return a configuration error.
     """
     available = []
     if settings.twilio_rest_configured:
@@ -178,7 +172,7 @@ def configured_number_providers(db: Session, tenant_id: int) -> list[Provider]:
         available.append(Provider.SIGNALWIRE)
     if settings.telnyx_configured:
         available.append(Provider.TELNYX)
-    if tenant_credentials(db, tenant_id, Provider.CRAZYTEL).api_key:
+    if settings.crazytel_configured:
         available.append(Provider.CRAZYTEL)
     return available
 

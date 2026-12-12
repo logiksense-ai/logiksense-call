@@ -25,7 +25,7 @@ vi.mock('../api/endpoints', () => ({
   campaigns: { list: vi.fn(), get: vi.fn(), listLeads: vi.fn(), create: vi.fn() },
   calls: { list: vi.fn(), get: vi.fn(), sync: vi.fn(), cancel: vi.fn(), dial: vi.fn(), human: vi.fn() },
   numbers: { list: vi.fn(), providers: vi.fn(), available: vi.fn(), capabilities: vi.fn(), setInbound: vi.fn(), assign: vi.fn() },
-  carriers: { registration: vi.fn(), states: vi.fn(), addAddress: vi.fn(), addOwner: vi.fn(), select: vi.fn(), balance: vi.fn() },
+  carriers: { registration: vi.fn(), states: vi.fn(), addAddress: vi.fn(), addOwner: vi.fn() },
   automations: { events: vi.fn(), list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn(), runs: vi.fn() },
   billing: { account: vi.fn(), transactions: vi.fn(), checkoutPlan: vi.fn(), checkoutCredit: vi.fn(), portal: vi.fn() },
   settings: { get: vi.fn(), update: vi.fn(), engines: vi.fn(), webhookEvents: vi.fn(), webhookDeliveries: vi.fn(), redeliverWebhook: vi.fn(), testWebhook: vi.fn() },
@@ -493,6 +493,59 @@ describe('organisation voice settings', () => {
         expect.anything(),
       ),
     );
+  });
+});
+
+// ====================================================== australian numbers
+describe('Australian numbers settings', () => {
+  const settingsWith = (overrides) => ({
+    voice_ai_provider: 'express',
+    ai_agent_prompt: '',
+    vapi_assistant_id: '',
+    vapi_phone_number_id: '',
+    crm_endpoint: '',
+    webhook_url: '',
+    chatwoot_url: '',
+    chatwoot_account_id: '',
+    auto_rotation_enabled: true,
+    min_health_threshold: 40,
+    voice_settings: null,
+    vapi_api_key_masked: '',
+    crm_api_key_masked: '',
+    chatwoot_access_token_masked: '',
+    elevenlabs_api_key_masked: '',
+    available_voice_providers: ['express'],
+    available_number_providers: [],
+    webhooks_reachable: true,
+    voice_catalogue_available: false,
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    endpoints.settings.engines.mockResolvedValue([]);
+    endpoints.settings.webhookEvents.mockResolvedValue([]);
+    endpoints.settings.webhookDeliveries.mockResolvedValue({ items: [], total: 0, limit: 20, offset: 0 });
+  });
+
+  it('asks only for the emergency-services registration, never a carrier key', async () => {
+    endpoints.settings.get.mockResolvedValue(settingsWith({ available_number_providers: ['australian'] }));
+    endpoints.carriers.registration.mockResolvedValue({ address_id: null, person_id: null, address: null, owner: null });
+
+    renderPage(<SettingsPage />);
+
+    const card = (await screen.findByRole('heading', { name: 'Australian numbers' })).closest('#australian-numbers');
+    expect(card).toHaveTextContent(/emergency-services \(IPND\) address/);
+    expect(await within(card).findByRole('button', { name: /Add a service address/i })).toBeInTheDocument();
+    expect(card).not.toHaveTextContent(/crazytel|api key/i);
+  });
+
+  it('says Australian numbers are not available when the network is not offered', async () => {
+    endpoints.settings.get.mockResolvedValue(settingsWith());
+
+    renderPage(<SettingsPage />);
+
+    expect(await screen.findByText(/Australian numbers aren.t available yet/i)).toBeInTheDocument();
+    expect(endpoints.carriers.registration).not.toHaveBeenCalled();
   });
 });
 

@@ -917,9 +917,11 @@ class CarrierRegistrationOut(Schema):
 
     address_id: Optional[str] = None
     person_id: Optional[str] = None
-    #: What the carrier has on file, for confirming the right one is selected.
-    addresses: list[dict[str, Any]] = Field(default_factory=list)
-    owners: list[dict[str, Any]] = Field(default_factory=list)
+    #: This organisation's own entries as the carrier holds them, for
+    #: confirming they are right. Never anything else on the carrier account,
+    #: which is the platform's and holds every organisation's.
+    address: Optional[dict[str, Any]] = None
+    owner: Optional[dict[str, Any]] = None
 
 
 class CarrierAddressRequest(Schema):
@@ -956,24 +958,6 @@ class CarrierPersonRequest(Schema):
     contact_name_1: Annotated[str, Field(min_length=1, max_length=128)]
     contact_name_2: Annotated[str, Field(min_length=1, max_length=128)]
     birthdate: Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")]
-
-
-class CarrierRegistrationSelect(Schema):
-    """Choose which registered address and holder new numbers are bought against.
-
-    Either can be chosen on its own; an operator picks the address first and
-    the holder second, and requiring both in one request made the first
-    choice fail. Registration is complete once both are set.
-    """
-
-    address_id: Optional[Annotated[str, Field(min_length=1, max_length=64)]] = None
-    person_id: Optional[Annotated[str, Field(min_length=1, max_length=64)]] = None
-
-    @model_validator(mode="after")
-    def _something_chosen(self) -> "CarrierRegistrationSelect":
-        if self.address_id is None and self.person_id is None:
-            raise ValueError("Choose an address or an account holder.")
-        return self
 
 
 class PurchaseNumberRequest(Schema):
@@ -1134,7 +1118,6 @@ class TenantSettingsOut(Schema):
     #: deployment has a public HTTPS origin.
     chatwoot_webhook_url: str = ""
     elevenlabs_api_key_masked: str = ""
-    crazytel_api_key_masked: str = ""
     #: True when a voice catalogue can be listed at all — with this
     #: organisation's own key or the platform's.
     voice_catalogue_available: bool = False
@@ -1186,7 +1169,6 @@ class TenantSettingsUpdate(Schema):
     #: Signs every delivery. Give the same value to the receiving system.
     webhook_secret: Optional[Annotated[str, Field(max_length=512)]] = None
     elevenlabs_api_key: Optional[Annotated[str, Field(max_length=512)]] = None
-    crazytel_api_key: Optional[Annotated[str, Field(max_length=512)]] = None
 
 
 class VapiConnectionTest(Schema):

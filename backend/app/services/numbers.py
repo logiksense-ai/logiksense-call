@@ -160,11 +160,15 @@ def _record_purchase(
 
 
 async def sync_inventory(db: Session, *, tenant_id: int, provider: Provider) -> int:
-    """Reconcile the platform's record with what the carrier says we own.
+    """Reconcile this organisation's numbers with what the carrier holds.
 
-    Numbers present at the carrier but missing locally are added; numbers we
-    believe are active but the carrier no longer lists are marked released, so
-    the dialer stops choosing a caller ID that no longer exists.
+    Carrier accounts belong to the platform and are shared by every
+    organisation, so the carrier's list is the platform's whole inventory. Only
+    numbers already allocated to this organisation are reconciled: they are
+    reactivated if the carrier still lists them and marked released if it no
+    longer does, so the dialer stops choosing a caller ID that no longer exists.
+    A number on the account that no organisation holds is never claimed here;
+    allocating inventory is the platform's decision, not the first syncer's.
     """
     owned = await get_number_provider(db, tenant_id, provider).list_owned_numbers()
     seen: set[str] = set()
@@ -175,18 +179,8 @@ async def sync_inventory(db: Session, *, tenant_id: int, provider: Provider) -> 
         record = db.execute(
             select(PhoneNumber).where(PhoneNumber.phone_number == item.phone_number)
         ).scalar_one_or_none()
-        if record is None:
-            _record_purchase(
-                db,
-                tenant_id=tenant_id,
-                provider=provider,
-                bought=item,
-                assigned_to_user_id=None,
-            )
-            changes += 1
-            continue
-        if record.tenant_id != tenant_id:
-            # Allocated to a different organisation; not this tenant's to claim.
+        if record is None or record.tenant_id != tenant_id:
+            # Unallocated, or another organisation's: not this one's to claim.
             continue
         if record.provider_sid != item.provider_sid and item.provider_sid:
             record.provider_sid = item.provider_sid

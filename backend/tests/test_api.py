@@ -889,12 +889,16 @@ def test_the_elevenlabs_key_is_stored_masked_like_every_other_credential(
 # ============================================================ carriers
 @pytest.fixture
 def crazytel(monkeypatch):
-    """The carrier, stubbed at the registry boundary.
+    """The carrier, stubbed at the registry boundary, on a configured platform
+    account.
 
     Stubbed there rather than over HTTP because what these tests are about is
     the wiring — that registration gates a purchase, that capabilities come
     from the adapter — not how the carrier is reached.
     """
+    from pydantic import SecretStr
+
+    from app.core.config import settings as app_settings
     from app.models.enums import Provider
     from app.providers.base import PurchasedNumber
     from app.providers.registry import NUMBER_ENGINES
@@ -920,12 +924,14 @@ def crazytel(monkeypatch):
             return state.owners
 
         async def create_address(self, fields):
-            state.addresses.append({"id": "addr-1", **dict(fields)})
-            return "addr-1"
+            identifier = f"addr-{len(state.addresses) + 1}"
+            state.addresses.append({"id": identifier, **dict(fields)})
+            return identifier
 
         async def create_person(self, fields):
-            state.owners.append({"id": "person-1", **dict(fields)})
-            return "person-1"
+            identifier = f"person-{len(state.owners) + 1}"
+            state.owners.append({"id": identifier, **dict(fields)})
+            return identifier
 
         async def list_states(self, country="AU"):
             return ["NSW", "VIC"]
@@ -939,6 +945,7 @@ def crazytel(monkeypatch):
             )
 
     monkeypatch.setitem(NUMBER_ENGINES, Provider.CRAZYTEL, Stub)
+    monkeypatch.setattr(app_settings, "crazytel_api_key", SecretStr("ct_platform_key"))
 
     async def _bridge(db, *, number, engine=None):
         number.voice_engine_number_id = f"vapi-{number.id}"
@@ -955,28 +962,55 @@ def crazytel(monkeypatch):
     return state
 
 
-def _enable_crazytel(client, session, *, with_voice_engine=True):
-    payload = {"crazytel_api_key": "ct_live_key"}
-    if with_voice_engine:
-        # Crazytel numbers are dialled through Vapi, so buying one needs a key.
-        payload["vapi_api_key"] = "vapi_test_key"
-    client.put("/api/v1/settings", headers=_auth(session), json=payload)
+def _connect_voice_engine(client, session):
+    # Crazytel numbers are dialled through Vapi, so buying one needs a key.
+    client.put("/api/v1/settings", headers=_auth(session), json={"vapi_api_key": "vapi_test_key"})
 
 
-def test_a_carrier_appears_only_once_its_key_is_entered(client, alpha, crazytel):
-    before = client.get("/api/v1/numbers/providers", headers=_auth(alpha)).json()
-    assert "australian" not in before
+def _register_with_carrier(client, session):
+    client.post(
+        "/api/v1/carriers/crazytel/addresses",
+        headers=_auth(session),
+        json={"city": "Sydney", "state": "NSW", "postcode": "2000"},
+    )
+    client.post(
+        "/api/v1/carriers/crazytel/owners",
+        headers=_auth(session),
+        json={
+            "name_1": "Vance",
+            "name_2": "Marcus",
+            "title": "Mr",
+            "person_type": "B",
+            "contact_number": "+61491570156",
+            "nickname": "Acme",
+            "contact_name_1": "Marcus",
+            "contact_name_2": "Vance",
+            "birthdate": "1985-04-12",
+        },
+    )
 
-    _enable_crazytel(client, alpha)
 
-    after = client.get("/api/v1/numbers/providers", headers=_auth(alpha)).json()
-    assert "australian" in after
-    assert "crazytel" not in after, "the carrier is listed by its public value"
+def test_the_network_is_offered_only_when_the_platform_has_a_key(
+    client, alpha, crazytel, monkeypatch
+):
+    from pydantic import SecretStr
+
+    from app.core.config import settings as app_settings
+
+    listed = client.get("/api/v1/numbers/providers", headers=_auth(alpha)).json()
+    assert "australian" in listed
+    assert "crazytel" not in listed, "the carrier is listed by its public value"
+    assert "australian" in client.get(
+        "/api/v1/settings", headers=_auth(alpha)
+    ).json()["available_number_providers"]
+
+    monkeypatch.setattr(app_settings, "crazytel_api_key", SecretStr(""))
+    assert "australian" not in client.get(
+        "/api/v1/numbers/providers", headers=_auth(alpha)
+    ).json()
 
 
 def test_capabilities_are_read_from_the_adapter_not_a_table(client, alpha, crazytel):
-    _enable_crazytel(client, alpha)
-
     body = client.get(
         "/api/v1/numbers/providers/crazytel/capabilities", headers=_auth(alpha)
     ).json()
@@ -992,7 +1026,7 @@ def test_an_australian_number_cannot_be_bought_before_registration(
 ):
     """The carrier would refuse it anyway. Refusing here says why, and says it
     before any money moves."""
-    _enable_crazytel(client, alpha)
+    _connect_voice_engine(client, alpha)
 
     response = client.post(
         "/api/v1/numbers",
@@ -1010,34 +1044,16 @@ def test_registering_then_buying_bridges_the_number_in_one_step(
 ):
     """A number in the inventory that silently cannot be called from is the
     worst of both states, so the trunk is set up as part of the purchase."""
-    _enable_crazytel(client, alpha)
-
-    client.post(
-        "/api/v1/carriers/crazytel/addresses",
-        headers=_auth(alpha),
-        json={"city": "Sydney", "state": "NSW", "postcode": "2000"},
-    )
-    client.post(
-        "/api/v1/carriers/crazytel/owners",
-        headers=_auth(alpha),
-        json={
-            "name_1": "Vance",
-            "name_2": "Marcus",
-            "title": "Mr",
-            "person_type": "B",
-            "contact_number": "+61491570156",
-            "nickname": "Acme",
-            "contact_name_1": "Marcus",
-            "contact_name_2": "Vance",
-            "birthdate": "1985-04-12",
-        },
-    )
+    _connect_voice_engine(client, alpha)
+    _register_with_carrier(client, alpha)
 
     registration = client.get(
         "/api/v1/carriers/crazytel/registration", headers=_auth(alpha)
     ).json()
     assert registration["address_id"] == "addr-1"
     assert registration["person_id"] == "person-1"
+    assert registration["address"]["city"] == "Sydney"
+    assert registration["owner"]["nickname"] == "Acme"
 
     bought = client.post(
         "/api/v1/numbers",
@@ -1053,52 +1069,38 @@ def test_registering_then_buying_bridges_the_number_in_one_step(
     assert crazytel.bridged == ["+61255503000"]
 
 
-def test_an_existing_address_and_holder_can_be_chosen_one_at_a_time(client, alpha, crazytel):
-    """A live account already had an address and a holder on file. Choosing the
-    address first must not fail for want of the holder — that was what the
-    operator saw as "Some fields need attention"."""
-    _enable_crazytel(client, alpha)
-    crazytel.addresses.append({"id": "addr-9", "nickname": "Unit 1, 8 Kathy Ct"})
-    crazytel.owners.append({"id": "person-9", "given_name": "Bipin", "last_name": "Panjari"})
+def test_an_organisation_sees_and_buys_against_only_its_own_registration(
+    client, alpha, beta, crazytel
+):
+    """The carrier account is shared, so it holds every organisation's address
+    and account holder — personal data no other organisation may see or use."""
+    _register_with_carrier(client, alpha)
+    _connect_voice_engine(client, beta)
 
-    first = client.put(
-        "/api/v1/carriers/crazytel/registration",
-        headers=_auth(alpha),
-        json={"address_id": "addr-9"},
-    )
-    assert first.status_code == 200, first.text
-    assert (first.json()["address_id"], first.json()["person_id"]) == ("addr-9", None)
+    theirs = client.get("/api/v1/carriers/crazytel/registration", headers=_auth(beta))
+    assert theirs.status_code == 200, theirs.text
+    assert theirs.json() == {"address_id": None, "person_id": None, "address": None, "owner": None}
+    assert len(crazytel.addresses) == 1, "alpha's address is on the account all the same"
 
-    second = client.put(
-        "/api/v1/carriers/crazytel/registration",
-        headers=_auth(alpha),
-        json={"person_id": "person-9"},
+    refused = client.post(
+        "/api/v1/numbers", headers=_auth(beta),
+        json={"provider": "crazytel", "phone_number": "+61255503000"},
     )
-    assert second.status_code == 200, second.text
-    assert (second.json()["address_id"], second.json()["person_id"]) == ("addr-9", "person-9")
-    assert client.get(
-        "/api/v1/numbers/providers/crazytel/capabilities", headers=_auth(alpha)
-    ).json()["registered"] is True
+    assert refused.status_code == 422
+    assert crazytel.purchases == []
 
-    # Choosing nothing, or something the carrier does not hold, is refused with a reason.
-    assert client.put(
-        "/api/v1/carriers/crazytel/registration", headers=_auth(alpha), json={}
-    ).status_code == 422
-    stale = client.put(
-        "/api/v1/carriers/crazytel/registration",
-        headers=_auth(alpha),
-        json={"address_id": "addr-gone"},
-    )
-    assert stale.status_code == 422
-    assert "not registered with the carrier" in stale.json()["error"]["message"]
+    # Registering again replaces this organisation's own entry, nobody else's.
+    _register_with_carrier(client, beta)
+    mine = client.get("/api/v1/carriers/crazytel/registration", headers=_auth(beta)).json()
+    assert (mine["address_id"], mine["person_id"]) == ("addr-2", "person-2")
+    ours = client.get("/api/v1/carriers/crazytel/registration", headers=_auth(alpha)).json()
+    assert (ours["address_id"], ours["person_id"]) == ("addr-1", "person-1")
 
 
 def test_buying_a_carrier_number_needs_the_voice_engine_before_money_moves(client, alpha, crazytel):
     """The carrier charges on sale. Without a Vapi key nothing could dial the
     number, so the purchase is refused first — and says what to add."""
-    _enable_crazytel(client, alpha, with_voice_engine=False)
-    client.post("/api/v1/carriers/crazytel/addresses", headers=_auth(alpha), json={"city": "Sydney", "state": "NSW", "postcode": "2000"})
-    client.post("/api/v1/carriers/crazytel/owners", headers=_auth(alpha), json={"name_1": "Vance", "name_2": "Marcus", "title": "Mr", "person_type": "B", "contact_number": "+61491570156", "nickname": "Acme", "contact_name_1": "Marcus", "contact_name_2": "Vance", "birthdate": "1985-04-12"})
+    _register_with_carrier(client, alpha)
 
     response = client.post(
         "/api/v1/numbers", headers=_auth(alpha),
@@ -1122,9 +1124,8 @@ def test_a_failed_connection_after_purchase_keeps_the_number_and_can_be_retried(
     from app.core.errors import ProviderError
     from app.services import carriers as carrier_service
 
-    _enable_crazytel(client, alpha)
-    client.post("/api/v1/carriers/crazytel/addresses", headers=_auth(alpha), json={"city": "Sydney", "state": "NSW", "postcode": "2000"})
-    client.post("/api/v1/carriers/crazytel/owners", headers=_auth(alpha), json={"name_1": "Vance", "name_2": "Marcus", "title": "Mr", "person_type": "B", "contact_number": "+61491570156", "nickname": "Acme", "contact_name_1": "Marcus", "contact_name_2": "Vance", "birthdate": "1985-04-12"})
+    _connect_voice_engine(client, alpha)
+    _register_with_carrier(client, alpha)
 
     async def _broken(db, *, number, engine=None):
         raise ProviderError("Vapi rejected the trunk credential.", provider="vapi")
@@ -1165,9 +1166,8 @@ def test_connecting_a_number_the_ai_answers_also_wires_inbound(client, alpha, cr
     from app.core.errors import ValidationError
     from app.services import carriers as carrier_service
 
-    _enable_crazytel(client, alpha)
-    client.post("/api/v1/carriers/crazytel/addresses", headers=_auth(alpha), json={"city": "Sydney", "state": "NSW", "postcode": "2000"})
-    client.post("/api/v1/carriers/crazytel/owners", headers=_auth(alpha), json={"name_1": "Vance", "name_2": "Marcus", "title": "Mr", "person_type": "B", "contact_number": "+61491570156", "nickname": "Acme", "contact_name_1": "Marcus", "contact_name_2": "Vance", "birthdate": "1985-04-12"})
+    _connect_voice_engine(client, alpha)
+    _register_with_carrier(client, alpha)
 
     bought = client.post(
         "/api/v1/numbers", headers=_auth(alpha),
@@ -1195,7 +1195,6 @@ def test_connecting_a_number_the_ai_answers_also_wires_inbound(client, alpha, cr
 
 def test_registration_is_admin_only(client, alpha, crazytel):
     """An address given to emergency services is not an agent's to change."""
-    _enable_crazytel(client, alpha)
     client.post(
         "/api/v1/auth/users",
         headers=_auth(alpha),
@@ -1218,12 +1217,23 @@ def test_registration_is_admin_only(client, alpha, crazytel):
     assert response.status_code == 403
 
 
-def test_the_carrier_key_is_stored_masked(client, alpha, crazytel):
-    _enable_crazytel(client, alpha)
+def test_an_organisation_cannot_bring_its_own_carrier_key(client, alpha, crazytel, monkeypatch):
+    """The account is the platform's. A key sent by an organisation is not
+    stored, and does not make the network available."""
+    from pydantic import SecretStr
+
+    from app.core.config import settings as app_settings
+
+    monkeypatch.setattr(app_settings, "crazytel_api_key", SecretStr(""))
+    saved = client.put(
+        "/api/v1/settings", headers=_auth(alpha), json={"crazytel_api_key": "ct_own_key"}
+    )
+    assert saved.status_code == 200, saved.text
 
     body = client.get("/api/v1/settings", headers=_auth(alpha)).json()
-    assert "ct_live_key" not in str(body)
-    assert body["crazytel_api_key_masked"].endswith("_key")
+    assert not any("crazytel" in field for field in body)
+    assert "ct_own_key" not in str(body)
+    assert "australian" not in body["available_number_providers"]
 
 
 # ============================================================ transfers

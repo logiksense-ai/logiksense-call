@@ -100,10 +100,8 @@ export const carriers = {
     api.get(`/carriers/${provider}/registration`, options),
   addAddress: (provider, payload) => api.post(`/carriers/${provider}/addresses`, payload),
   addOwner: (provider, payload) => api.post(`/carriers/${provider}/owners`, payload),
-  select: (provider, payload) => api.put(`/carriers/${provider}/registration`, payload),
   states: (provider, country, options) =>
     api.get(`/carriers/${provider}/states`, { ...options, query: { country } }),
-  balance: (provider, options) => api.get(`/carriers/${provider}/balance`, options),
 };
 
 export const automations = {

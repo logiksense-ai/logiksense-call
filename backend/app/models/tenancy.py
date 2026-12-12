@@ -134,9 +134,8 @@ class TenantSettings(TimestampMixin, Base):
     transfer_settings: Mapped[Optional[dict]] = mapped_column(JSONType, nullable=True)
     transfer_tool_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
 
-    # Carrier (Crazytel). Tenant-owned: the organisation's own account, so
-    # carrier billing and the carrier's per-account request quota are theirs.
-    crazytel_api_key: Mapped[str] = mapped_column(Text, default="", server_default="", nullable=False)
+    # Carrier (Crazytel). The account is the platform's; what belongs to the
+    # organisation is its emergency-services registration on that account.
     #: Carrier-side references for the registered service address and account
     #: holder that an Australian number must be bought against. References
     #: rather than the personal data itself: that stays at the carrier, which

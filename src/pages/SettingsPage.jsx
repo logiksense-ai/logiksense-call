@@ -265,31 +265,17 @@ export default function SettingsPage() {
           </div>
         </Card>
 
-        <Card id="carrier">
+        <Card id="australian-numbers">
           <CardHeader
-            title="Carrier"
-            description="Where your Australian phone numbers come from."
+            title="Australian numbers"
+            description="Each Australian number is registered to an emergency-services (IPND) address, which is required before you can buy one."
           />
           <div className="space-y-4 p-4 sm:p-5">
-            <SecretField
-              label="Crazytel API key"
-              masked={data.crazytel_api_key_masked}
-              disabled={!canEdit}
-              value={secrets.crazytel_api_key}
-              onChange={(value) => setSecrets({ ...secrets, crazytel_api_key: value })}
-            />
-            <p className="text-xs text-muted-foreground">
-              Your own Crazytel account, so number and call charges stay with you.
-              Australian landline and mobile numbers, dialled through a SIP trunk
-              this platform sets up for you the first time you buy one.
-            </p>
-
-            {data.crazytel_api_key_masked ? (
+            {data.available_number_providers.includes(NETWORK.AUSTRALIAN) ? (
               <CarrierRegistration provider={NETWORK.AUSTRALIAN} disabled={!canEdit} />
             ) : (
               <p className="text-sm text-muted-foreground">
-                Add a Crazytel API key above to register a service address and buy
-                Australian numbers.
+                Australian numbers aren&rsquo;t available yet.
               </p>
             )}
           </div>
@@ -605,7 +591,7 @@ export default function SettingsPage() {
 const SETTINGS_SECTIONS = [
   { id: 'my-device', label: 'My device', module: 'human_calling' },
   { id: 'voice-agent', label: 'Assistant defaults' },
-  { id: 'carrier', label: 'Carrier' },
+  { id: 'australian-numbers', label: 'Australian numbers' },
   { id: 'voice', label: 'Voice' },
   { id: 'transfer', label: 'Transfer call' },
   { id: 'reputation', label: 'Caller-ID reputation' },

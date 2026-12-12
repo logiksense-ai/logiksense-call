@@ -94,7 +94,6 @@ def _to_out(scope: Scope, row: TenantSettings) -> TenantSettingsOut:
         recordings_available=app_settings.recordings_configured,
         vapi_api_key_masked=mask_secret(decrypt_secret(row.vapi_api_key)),
         elevenlabs_api_key_masked=mask_secret(decrypt_secret(row.elevenlabs_api_key)),
-        crazytel_api_key_masked=mask_secret(decrypt_secret(row.crazytel_api_key)),
         carrier_registered=carrier_service.registration_for(scope.db, scope.tenant_id)
         is not None,
         voice_catalogue_available=bool(
@@ -105,7 +104,7 @@ def _to_out(scope: Scope, row: TenantSettings) -> TenantSettingsOut:
         chatwoot_webhook_secret_set=bool(decrypt_secret(row.chatwoot_webhook_secret)),
         chatwoot_webhook_url=call_service.callback_url(f"/api/v1/webhooks/chatwoot/{scope.tenant_id}") or "",
         available_voice_providers=configured_voice_providers(scope.db, scope.tenant_id),
-        available_number_providers=configured_number_providers(scope.db, scope.tenant_id),
+        available_number_providers=configured_number_providers(),
         webhooks_reachable=app_settings.public_base_url.startswith("https://"),
     )
 
@@ -242,7 +241,6 @@ async def update_settings(data: TenantSettingsUpdate, scope: AdminScope) -> Tena
         "chatwoot_webhook_secret",
         "webhook_secret",
         "elevenlabs_api_key",
-        "crazytel_api_key",
     ):
         if (secret := payload.pop(field, None)) is not None:
             try:

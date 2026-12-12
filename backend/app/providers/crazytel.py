@@ -24,8 +24,13 @@ Three things about this carrier shape the code:
   returned, so whatever generates it must keep it or the trunk can never be
   registered with a voice engine again.
 
-Credentials are tenant-owned: the organisation brings its own Crazytel account,
-so carrier billing and the 60-request-per-minute quota are theirs.
+Credentials are platform-owned: one Crazytel account (``CRAZYTEL_API_KEY``)
+buys every number, which the platform then allocates to organisations, and
+holds each organisation's trunk and emergency-services registration. Its
+60-request-a-minute quota is therefore shared by the whole platform, and a
+refused key is the platform's problem to fix, never the customer's. The
+account answers only allowed source addresses, so a server missing from its
+allowed list is refused with 403 ``ip_not_allowed``.
 """
 from __future__ import annotations
 
@@ -39,7 +44,7 @@ import httpx
 from app.core import brand
 from app.core.errors import ProviderError, ProviderNotConfiguredError, ValidationError
 from app.core.phone import normalise_phone
-from app.core.ratelimit import CRAZYTEL_PER_TENANT, limiter
+from app.core.ratelimit import CRAZYTEL_ACCOUNT, limiter
 from app.models.enums import Attestation, Provider
 from app.providers.base import (
     AttestationInfo,
@@ -58,12 +63,16 @@ BASE_URL = "https://www.crazytel.io/api"
 PROVIDER_LABEL = "Crazytel"
 #: What customers call this carrier; its own name never reaches them.
 NETWORK = brand.network_name(Provider.CRAZYTEL)
-
-#: The carrier's published account-wide ceiling, for reference. What this
-#: adapter actually holds itself to is ``CRAZYTEL_PER_TENANT``, set a little
-#: below it so a busy screen cannot spend an organisation's whole minute and
-#: make their next purchase fail at the carrier.
-RATE_LIMIT_PER_MINUTE = 60
+#: The platform holds this carrier's key, so a customer can only wait or ask.
+_UNAVAILABLE = "Australian numbers are unavailable right now. Contact support if this continues."
+#: What whoever runs the platform should do about each credential refusal.
+_REFUSED = {
+    401: "CRAZYTEL_API_KEY was rejected; issue a new key in MyAccount -> API Management",
+    403: (
+        "the key is valid but refused; for ip_not_allowed, add the source address "
+        "it names to the allowed list in MyAccount -> API Management"
+    ),
+}
 
 #: The carrier caps a search response at ten regardless of what is asked for.
 #: Stated here so the interface can say "ten at a time" rather than appearing
@@ -136,29 +145,18 @@ class CrazytelProvider:
     def __init__(self, credentials: ProviderCredentials, *, timeout: float = 30.0):
         key = (credentials.api_key or "").strip()
         if not key:
-            raise ProviderNotConfiguredError(
-                "No Crazytel API key is configured. Add one under Org settings "
-                "before buying Australian numbers.",
-                provider=PROVIDER_LABEL,
-            )
+            logger.error("crazytel_not_configured missing=CRAZYTEL_API_KEY")
+            raise ProviderNotConfiguredError(_UNAVAILABLE, provider=PROVIDER_LABEL)
         self._key = key
         self._timeout = timeout
-        # The quota is per Crazytel account, and each organisation brings its
-        # own, so the bucket is the organisation. Without an account to attribute
-        # calls to there is nothing meaningful to count, and the carrier's own
-        # 429 remains the backstop.
-        self._quota_bucket = (
-            str(credentials.tenant_id) if credentials.tenant_id is not None else None
-        )
 
     # ------------------------------------------------------------- transport
     async def _request(self, method: str, path: str, **kwargs: Any) -> Any:
         # Held just under the carrier's published ceiling. Enforced here rather
-        # than at the routes so that a background sync, a rotation and an
-        # operator browsing numbers all draw on the same budget — which is what
-        # the carrier actually counts.
-        if self._quota_bucket is not None:
-            limiter.check("crazytel", self._quota_bucket, CRAZYTEL_PER_TENANT)
+        # than at the routes so that background syncs, rotations and every
+        # organisation's operators browsing numbers all draw on the one budget
+        # — the platform account's, which is what the carrier actually counts.
+        limiter.check("crazytel", "platform", CRAZYTEL_ACCOUNT)
 
         try:
             async with httpx.AsyncClient(timeout=self._timeout) as client:
@@ -180,23 +178,22 @@ class CrazytelProvider:
                 upstream=str(exc),
             ) from exc
 
-        if response.status_code == 401:
-            raise ProviderError(
-                "The Crazytel API key was rejected. Check it under Org settings.",
-                provider=PROVIDER_LABEL,
-                upstream=response.text[:500],
+        if response.status_code in _REFUSED:
+            # The platform's account was refused, so the detail — for 403
+            # ip_not_allowed, the source address the carrier saw — is logged
+            # for whoever runs the platform and the customer is told only
+            # that the service is unavailable.
+            logger.error(
+                "crazytel_credentials_refused status=%s path=%s action=%r detail=%s",
+                response.status_code,
+                path,
+                _REFUSED[response.status_code],
+                response.text[:500],
             )
-        if response.status_code == 403:
-            raise ProviderError(
-                "The Crazytel API key is valid but is not permitted to do that. "
-                "Check the key's permissions in the Crazytel portal.",
-                provider=PROVIDER_LABEL,
-                upstream=response.text[:500],
-            )
+            raise ProviderError(_UNAVAILABLE, provider=PROVIDER_LABEL)
         if response.status_code == 429:
             raise ProviderError(
-                f"The {NETWORK} is rate limiting this account "
-                f"({RATE_LIMIT_PER_MINUTE} requests a minute). Try again shortly.",
+                f"The {NETWORK} is busy right now. Try again in a minute.",
                 provider=PROVIDER_LABEL,
                 upstream=response.text[:500],
             )
@@ -272,7 +269,8 @@ class CrazytelProvider:
         if registration is None:
             raise ValidationError(
                 f"The {NETWORK} requires a registered service address and account "
-                "holder before a number can be bought. Add them under Org settings."
+                "holder before a number can be bought. Add them under Org settings "
+                "→ Australian numbers."
             )
 
         did = _did(phone_number)
@@ -411,11 +409,6 @@ class CrazytelProvider:
             }
             - {""}
         )
-
-    async def balance(self) -> Optional[float]:
-        payload = await self._request("GET", "/v1/balance/")
-        value = payload.get("balance") if isinstance(payload, Mapping) else None
-        return float(value) if isinstance(value, (int, float)) else None
 
     # ------------------------------------------------------------ sip trunks
     async def list_verified_caller_ids(self) -> list[str]:

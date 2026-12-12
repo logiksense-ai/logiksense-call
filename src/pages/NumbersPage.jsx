@@ -325,13 +325,6 @@ function BuyNumberDialog({ open, onClose, providers, onPurchased }) {
     { deps: [active, filters.country], enabled: open && Boolean(active) && honours('state') },
   );
 
-  // A carrier the organisation pays directly debits number fees from its own
-  // account balance, which is a different purse from this platform's wallet.
-  const balance = useQuery(
-    ({ signal }) => carriersApi.balance(active, { signal }),
-    { deps: [active], enabled: open && Boolean(active) && Boolean(capabilities.data?.requires_registration) },
-  );
-
   const search = useMutation(() =>
     numbersApi.available({
       provider: active,
@@ -365,13 +358,6 @@ function BuyNumberDialog({ open, onClose, providers, onPurchased }) {
   );
 
   const set = (patch) => setFilters((current) => ({ ...current, ...patch }));
-  const balanceLine =
-    balance.data != null ? (
-      <p className="text-xs text-muted-foreground" data-testid="carrier-balance">
-        {providerLabel(active)} balance {formatCurrency(balance.data)} — setup and monthly fees
-        come out of this account, not from your platform credit.
-      </p>
-    ) : null;
   const needsRegistration =
     capabilities.data?.requires_registration && !capabilities.data?.registered;
 
@@ -405,7 +391,7 @@ function BuyNumberDialog({ open, onClose, providers, onPurchased }) {
               service address and an account holder before they can be bought —
               the address is given to emergency services. Add both under{' '}
               <Link to="/settings" className="font-medium underline">
-                Org settings → Carrier
+                Org settings → Australian numbers
               </Link>
               .
             </Callout>
@@ -482,8 +468,6 @@ function BuyNumberDialog({ open, onClose, providers, onPurchased }) {
             </Field>
           )}
         </div>
-
-        {balanceLine}
 
         <Button
           variant="outline"

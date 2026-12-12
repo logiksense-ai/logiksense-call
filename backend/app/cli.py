@@ -258,6 +258,7 @@ def cmd_check(args: argparse.Namespace) -> None:
         (settings.twilio_rest_configured, "twilio rest", "numbers, transfers, supervision"),
         (settings.signalwire_configured, "signalwire", "ai calls and numbers"),
         (settings.telnyx_configured, "telnyx", "numbers"),
+        (settings.crazytel_configured, "crazytel", "australian numbers and trunks"),
         (
             settings.elevenlabs_configured,
             "elevenlabs",

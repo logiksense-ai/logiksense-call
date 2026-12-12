@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Check } from 'lucide-react';
 import { carriers as carriersApi } from '../../api/endpoints';
 import { useMutation, useQuery } from '../../hooks/useApi';
-import { Button, Callout, ErrorState, Field, Input, Select, Spinner } from '../ui';
+import { Button, Callout, ErrorState, Field, FieldGroup, Input, Select, Spinner } from '../ui';
 
 /**
  * Registering an organisation with an Australian carrier.
@@ -16,7 +16,8 @@ import { Button, Callout, ErrorState, Field, Input, Select, Spinner } from '../u
  *
  * Only identifiers come back to this platform. The personal data stays at the
  * carrier, which is where the regulator expects it — and means a breach here
- * exposes references, not people.
+ * exposes references, not people. The organisation sees only its own address
+ * and holder; registering another replaces the one on file.
  */
 
 const PERSON_TYPES = [
@@ -61,7 +62,9 @@ export default function CarrierRegistration({ provider, disabled = false }) {
   const [personForm, setPersonForm] = useState(null);
 
   const data = registration.data;
-  const complete = Boolean(data?.address_id && data?.person_id);
+  // Complete once the carrier actually holds both: an identifier it no longer
+  // lists cannot be bought against.
+  const complete = Boolean(data?.address && data?.owner);
 
   const addAddress = useMutation(
     () => carriersApi.addAddress(provider, stripEmpty(addressForm)),
@@ -71,29 +74,21 @@ export default function CarrierRegistration({ provider, disabled = false }) {
     () => carriersApi.addOwner(provider, stripEmpty(personForm)),
     { onSuccess: () => { setPersonForm(null); registration.refetch(); } },
   );
-  const select = useMutation(
-    (payload) => carriersApi.select(provider, payload),
-    { onSuccess: () => registration.refetch() },
-  );
 
   if (registration.isInitialLoad) return <Spinner label="Loading registration" />;
   if (registration.error) {
     return <ErrorState error={registration.error} onRetry={registration.refetch} />;
   }
 
-  // Only the side that changed is sent: the other may not be chosen yet, and
-  // sending it blank made the first choice fail validation.
-  const choose = (patch) => select.mutate(patch).catch(() => {});
-
   return (
     <div className="space-y-4">
-      <ErrorState error={addAddress.error || addOwner.error || select.error} />
+      <ErrorState error={addAddress.error || addOwner.error} />
 
       <Callout size="sm">
-          Australian numbers are registered to a service address and an account
-          holder. The address is given to emergency services, so it must be the
-          real place the service is used. It is stored by the carrier, not here.
-        </Callout>
+        Numbers are registered to a service address and an account holder. The
+        address is given to emergency services, so it must be the real place the
+        service is used. Both are kept by the network, not here.
+      </Callout>
 
       {complete && (
         <p className="flex items-center gap-2 text-sm text-success">
@@ -102,22 +97,11 @@ export default function CarrierRegistration({ provider, disabled = false }) {
         </p>
       )}
 
-      <Field label="Service address">
-        <Select
-          value={data?.address_id || ''}
-          disabled={disabled || !data?.addresses?.length}
-          onChange={(event) => choose({ address_id: event.target.value })}
-        >
-          <option value="">
-            {data?.addresses?.length ? 'Choose an address' : 'None registered yet'}
-          </option>
-          {(data?.addresses || []).map((item) => (
-            <option key={item.id} value={String(item.id)}>
-              {describeAddress(item)}
-            </option>
-          ))}
-        </Select>
-      </Field>
+      <FieldGroup label="Service address">
+        <p className="text-sm text-muted-foreground">
+          {onFile(data?.address, data?.address_id, describeAddress)}
+        </p>
+      </FieldGroup>
 
       {addressForm ? (
         <fieldset className="space-y-3 rounded-lg border border-border p-4">
@@ -175,26 +159,15 @@ export default function CarrierRegistration({ provider, disabled = false }) {
         </fieldset>
       ) : (
         <Button size="sm" variant="outline" disabled={disabled} onClick={() => setAddressForm(EMPTY_ADDRESS)}>
-          Add a service address
+          {data?.address ? 'Replace service address' : 'Add a service address'}
         </Button>
       )}
 
-      <Field label="Account holder">
-        <Select
-          value={data?.person_id || ''}
-          disabled={disabled || !data?.owners?.length}
-          onChange={(event) => choose({ person_id: event.target.value })}
-        >
-          <option value="">
-            {data?.owners?.length ? 'Choose an account holder' : 'None registered yet'}
-          </option>
-          {(data?.owners || []).map((item) => (
-            <option key={item.id} value={String(item.id)}>
-              {item.nickname || [item.name_2, item.name_1].filter(Boolean).join(' ') || item.id}
-            </option>
-          ))}
-        </Select>
-      </Field>
+      <FieldGroup label="Account holder">
+        <p className="text-sm text-muted-foreground">
+          {onFile(data?.owner, data?.person_id, describeOwner)}
+        </p>
+      </FieldGroup>
 
       {personForm ? (
         <fieldset className="space-y-3 rounded-lg border border-border p-4">
@@ -250,7 +223,7 @@ export default function CarrierRegistration({ provider, disabled = false }) {
         </fieldset>
       ) : (
         <Button size="sm" variant="outline" disabled={disabled} onClick={() => setPersonForm(EMPTY_PERSON)}>
-          Add an account holder
+          {data?.owner ? 'Replace account holder' : 'Add an account holder'}
         </Button>
       )}
     </div>
@@ -271,6 +244,15 @@ function stripEmpty(form) {
 
 function personComplete(form) {
   return Object.entries(form).every(([, value]) => String(value || '').trim() !== '');
+}
+
+function onFile(item, id, describe) {
+  if (item) return describe(item);
+  return id ? 'No longer on file — add it again' : 'None registered yet';
+}
+
+function describeOwner(item) {
+  return item.nickname || [item.name_2, item.name_1].filter(Boolean).join(' ') || String(item.id);
 }
 
 function describeAddress(item) {

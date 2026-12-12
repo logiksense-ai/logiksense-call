@@ -16,9 +16,10 @@ holds them, how healthy they are — and it stays carrier-neutral. Asking whethe
 a number needs a trunk is a carrier question, answered by the adapter's
 ``requires_registration`` rather than by a branch here.
 
-The per-account request quota is enforced on our side as well as theirs: a busy
-number-search screen must not be able to spend an organisation's whole minute
-and make their next purchase fail.
+Every organisation's trunk and registration live on the platform's one carrier
+account, whose request quota the adapter enforces on our side as well as
+theirs: a busy number-search screen must not be able to spend the platform's
+whole minute and make someone's next purchase fail.
 """
 from __future__ import annotations
 
@@ -112,7 +113,7 @@ def require_registration(
         raise ValidationError(
             "Australian numbers must be registered to a service address and an "
             "account holder before they can be bought. Add both under Org settings "
-            "→ Carrier. The address is given to emergency services, so it must "
+            "→ Australian numbers. The address is given to emergency services, so it must "
             "be the real place the service is used."
         )
     return registration

@@ -35,7 +35,6 @@ from app.schemas.models import (
     CarrierCapabilitiesOut,
     CarrierPersonRequest,
     CarrierRegistrationOut,
-    CarrierRegistrationSelect,
     ComplaintRequest,
     InboundPolicyRequest,
     NumberHealthOut,
@@ -84,10 +83,9 @@ def list_providers(scope: Scope) -> list[Provider]:
     """Which number providers this organisation can actually use.
 
     The UI renders a tab per provider from this, so an operator is never shown
-    a tab that can only return a configuration error. Carriers whose key belongs
-    to the organisation appear only once that key is entered.
+    a tab that can only return a configuration error.
     """
-    return configured_number_providers(scope.db, scope.tenant_id)
+    return configured_number_providers()
 
 
 @router.get("/providers/{provider}/capabilities", response_model=CarrierCapabilitiesOut)
@@ -434,6 +432,10 @@ async def release_number(number_id: int, scope: AdminScope) -> Acknowledged:
 # Only identifiers are stored on this platform. The personal data itself stays
 # at the carrier, which is where the regulator expects it to be held and means
 # a breach here exposes references, not people.
+#
+# The carrier account is the platform's, so it holds every organisation's
+# registration. An organisation only ever sees, and buys against, the address
+# and holder it registered itself; registering another replaces it.
 registration_router = APIRouter(prefix="/carriers", tags=["carriers"])
 
 
@@ -444,16 +446,26 @@ async def get_registration(provider: PublicProvider, scope: AdminScope) -> Carri
     if not hasattr(carrier, "list_addresses"):
         raise ValidationError(f"The {brand.network_name(provider)} does not require registration.")
 
-    # Read each choice as stored, not through the "complete registration"
-    # gate: an address chosen without a holder yet must still show as chosen,
-    # or the screen tells the operator their choice did not take.
+    # Read each side as stored, not through the "complete registration" gate:
+    # an address registered without a holder yet must still show, or the
+    # screen tells the operator it did not take.
     row = carrier_service.settings_row(scope.db, scope.tenant_id)
+    address_id = (row.crazytel_address_id or "").strip() or None
+    person_id = (row.crazytel_person_id or "").strip() or None
     return CarrierRegistrationOut(
-        address_id=(row.crazytel_address_id or "").strip() or None,
-        person_id=(row.crazytel_person_id or "").strip() or None,
-        addresses=await carrier.list_addresses(),
-        owners=await carrier.list_owners(),
+        address_id=address_id,
+        person_id=person_id,
+        address=await _registered(carrier.list_addresses, address_id),
+        owner=await _registered(carrier.list_owners, person_id),
     )
+
+
+async def _registered(listing, identifier: Optional[str]) -> Optional[dict]:
+    """This organisation's own entry as the carrier holds it, and nothing else
+    on the shared account."""
+    if identifier is None:
+        return None
+    return next((item for item in await listing() if str(item.get("id")) == identifier), None)
 
 
 @registration_router.post(
@@ -505,33 +517,6 @@ async def add_owner(
     return await get_registration(provider, scope)
 
 
-@registration_router.put("/{provider}/registration", response_model=CarrierRegistrationOut)
-async def select_registration(
-    provider: PublicProvider, data: CarrierRegistrationSelect, scope: AdminScope
-) -> CarrierRegistrationOut:
-    """Choose which registered address and holder new numbers are bought against.
-
-    Checked against what the carrier actually holds, so a stale identifier
-    cannot be selected and then fail at purchase time.
-    """
-    carrier = get_number_provider(scope.db, scope.tenant_id, provider)
-    row = carrier_service.settings_row(scope.db, scope.tenant_id)
-
-    if data.address_id is not None:
-        known = {str(item.get("id")) for item in await carrier.list_addresses()}
-        if data.address_id not in known:
-            raise ValidationError("That address is not registered with the carrier.")
-        row.crazytel_address_id = data.address_id
-    if data.person_id is not None:
-        known = {str(item.get("id")) for item in await carrier.list_owners()}
-        if data.person_id not in known:
-            raise ValidationError("That account holder is not registered with the carrier.")
-        row.crazytel_person_id = data.person_id
-
-    scope.commit()
-    return await get_registration(provider, scope)
-
-
 @registration_router.get("/{provider}/states", response_model=list[str])
 async def list_states(
     provider: PublicProvider,
@@ -547,17 +532,3 @@ async def list_states(
     if not hasattr(carrier, "list_states"):
         return []
     return await carrier.list_states(country.upper())
-
-
-@registration_router.get("/{provider}/balance", response_model=Optional[float])
-async def carrier_balance(provider: PublicProvider, scope: AdminScope) -> Optional[float]:
-    """The organisation's credit at the carrier.
-
-    Numbers carry a setup and monthly fee the carrier debits directly, so a
-    purchase can fail for lack of carrier credit even when this platform's own
-    wallet is healthy.
-    """
-    carrier = get_number_provider(scope.db, scope.tenant_id, provider)
-    if not hasattr(carrier, "balance"):
-        return None
-    return await carrier.balance()

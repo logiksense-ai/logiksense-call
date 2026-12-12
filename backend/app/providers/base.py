@@ -325,11 +325,6 @@ class ProviderCredentials:
     project_id: Optional[str] = None
     space_url: Optional[str] = None
     tenant_owned: bool = False
-    #: Whose account this is. Set for tenant-owned credentials so an adapter
-    #: can hold itself to a carrier's *per-account* request quota — a ceiling
-    #: that is a fact about the carrier's API, not a policy of this platform,
-    #: and so is enforced where it cannot be bypassed.
-    tenant_id: Optional[int] = None
 
     @property
     def is_present(self) -> bool:

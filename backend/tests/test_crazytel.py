@@ -16,7 +16,7 @@ import pytest
 from sqlalchemy import select
 
 from app.core.errors import ProviderError, ValidationError
-from app.core.security import decrypt_secret, encrypt_secret
+from app.core.security import decrypt_secret
 from app.models import (
     CarrierTrunk,
     NumberStatus,
@@ -62,7 +62,7 @@ class FakeCarrier(CrazytelProvider):
     """
 
     def __init__(self, routes: dict[tuple[str, str], Any], **kwargs):
-        super().__init__(ProviderCredentials(api_key="ct_test", tenant_owned=True), **kwargs)
+        super().__init__(ProviderCredentials(api_key="ct_test"), **kwargs)
         self.routes = routes
         self.calls: list[tuple[str, str, dict]] = []
 
@@ -257,7 +257,6 @@ def world(db, tenant_factory, user_factory):
     db.add(
         TenantSettings(
             tenant_id=tenant.id,
-            crazytel_api_key=encrypt_secret("ct_key"),
             crazytel_address_id="addr-1",
             crazytel_person_id="person-1",
         )
@@ -535,14 +534,14 @@ async def test_an_account_that_owns_no_numbers_lists_empty_rather_than_failing(m
         ct.httpx, "AsyncClient",
         lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs),
     )
-    carrier = ct.CrazytelProvider(ProviderCredentials(api_key="ct_test", tenant_owned=True))
+    carrier = ct.CrazytelProvider(ProviderCredentials(api_key="ct_test"))
 
     assert await carrier.list_owned_numbers() == []
     assert seen[0].headers["x-crazytel-api-key"] == "ct_test"
 
     # A 404 anywhere else is still surfaced: only the listing treats it as empty.
     with pytest.raises(ProviderError, match="Not Found"):
-        await carrier.balance()
+        await carrier.list_addresses()
 
 
 @pytest.mark.asyncio
@@ -678,3 +677,148 @@ async def test_enabling_inbound_without_a_public_address_still_routes_the_call(d
 
     assert not hasattr(voice, "server"), "nowhere to report to, so nothing is set"
     assert carrier.routed, "the call is still answered by the AI"
+
+
+# ============================================================ platform account
+#: What a customer is told whenever the platform's own account is the problem.
+UNAVAILABLE = "Australian numbers are unavailable right now. Contact support if this continues."
+
+
+def _over_http(monkeypatch, handler):
+    """The real adapter with only the network replaced by ``handler``."""
+    import httpx
+
+    from app.providers import crazytel as ct
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        ct.httpx, "AsyncClient",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs),
+    )
+
+
+def _assert_neutral(message: str) -> None:
+    assert message == UNAVAILABLE
+    for leak in ("crazytel", "org settings", "api key"):
+        assert leak not in message.lower()
+
+
+@pytest.mark.asyncio
+async def test_every_organisation_uses_the_platforms_key(db, tenant_factory, monkeypatch):
+    import httpx
+    from pydantic import SecretStr
+
+    from app.core.config import settings
+    from app.providers.registry import get_number_provider
+
+    monkeypatch.setattr(settings, "crazytel_api_key", SecretStr("ct_platform_key"))
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=[])
+
+    _over_http(monkeypatch, handler)
+    for tenant in (tenant_factory(), tenant_factory()):
+        await get_number_provider(db, tenant.id, Provider.CRAZYTEL).list_addresses()
+
+    assert [request.headers["x-crazytel-api-key"] for request in seen] == ["ct_platform_key"] * 2
+
+
+def test_the_network_is_offered_only_when_the_platform_has_a_key(monkeypatch):
+    from pydantic import SecretStr
+
+    from app.core.config import settings
+    from app.providers.registry import configured_number_providers
+
+    monkeypatch.setattr(settings, "crazytel_api_key", SecretStr(""))
+    assert Provider.CRAZYTEL not in configured_number_providers()
+
+    monkeypatch.setattr(settings, "crazytel_api_key", SecretStr("ct_platform_key"))
+    assert Provider.CRAZYTEL in configured_number_providers()
+
+
+def test_a_missing_platform_key_is_logged_for_us_and_neutral_for_them(
+    db, tenant_factory, monkeypatch, caplog
+):
+    from pydantic import SecretStr
+
+    from app.core.config import settings
+    from app.core.errors import ProviderNotConfiguredError
+    from app.providers.registry import get_number_provider
+
+    monkeypatch.setattr(settings, "crazytel_api_key", SecretStr(""))
+    with pytest.raises(ProviderNotConfiguredError) as raised:
+        get_number_provider(db, tenant_factory().id, Provider.CRAZYTEL)
+
+    _assert_neutral(str(raised.value))
+    assert "crazytel_not_configured missing=CRAZYTEL_API_KEY" in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "body", "detail"),
+    [
+        (401, {"detail": "Invalid API key"}, "Invalid API key"),
+        # The account answers only allowed source addresses; the refusal names
+        # the one it saw, which is what whoever runs the platform must add.
+        (
+            403,
+            {"error": "ip_not_allowed", "message": "Requests from 203.0.113.7 are not allowed"},
+            "203.0.113.7",
+        ),
+    ],
+)
+async def test_a_refused_platform_key_is_logged_for_us_and_neutral_for_them(
+    monkeypatch, caplog, status, body, detail
+):
+    import logging
+
+    import httpx
+
+    _over_http(monkeypatch, lambda request: httpx.Response(status, json=body))
+    carrier = CrazytelProvider(ProviderCredentials(api_key="ct_platform_key"))
+
+    with caplog.at_level(logging.ERROR, logger="app.providers.crazytel"):
+        with pytest.raises(ProviderError) as raised:
+            await carrier.list_addresses()
+
+    _assert_neutral(str(raised.value))
+    assert raised.value.upstream is None, "logged here, so not logged again on the way out"
+    refusal = [record for record in caplog.records if "crazytel_credentials_refused" in record.getMessage()]
+    assert len(refusal) == 1 and refusal[0].levelno == logging.ERROR
+    assert detail in refusal[0].getMessage()
+    assert "ct_platform_key" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_the_request_quota_is_one_budget_for_the_whole_platform(db, tenant_factory, monkeypatch):
+    """The carrier counts requests per account, and there is one account. Two
+    organisations browsing at once spend the same minute."""
+    from types import SimpleNamespace
+
+    import httpx
+    from pydantic import SecretStr
+
+    from app.core import ratelimit
+    from app.core.config import settings
+    from app.core.errors import RateLimitedError
+    from app.providers import crazytel as ct
+    from app.providers.registry import get_number_provider
+
+    monkeypatch.setattr(settings, "crazytel_api_key", SecretStr("ct_platform_key"))
+    monkeypatch.setattr(settings, "rate_limit_enabled", True)
+    monkeypatch.setattr(ct, "limiter", ratelimit.RateLimiter())
+    # A fixed clock, so the window cannot roll over between requests.
+    frozen = SimpleNamespace(time=lambda: 1_000_000.0, monotonic=lambda: 1_000_000.0)
+    monkeypatch.setattr(ratelimit, "time", frozen)
+    monkeypatch.setattr(ct, "CRAZYTEL_ACCOUNT", ratelimit.Limit(requests=2, window_seconds=60))
+    _over_http(monkeypatch, lambda request: httpx.Response(200, json=[]))
+
+    first, second = (
+        get_number_provider(db, tenant_factory().id, Provider.CRAZYTEL) for _ in range(2)
+    )
+    await first.list_addresses()
+    await second.list_addresses()
+    with pytest.raises(RateLimitedError):
+        await first.list_addresses()

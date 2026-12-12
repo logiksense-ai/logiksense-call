@@ -141,3 +141,58 @@ def test_require_self_or_role_allows_acting_on_your_own_record(db, tenant_factor
 
     with pytest.raises(PermissionDeniedError):
         require_self_or_role(scope, other.id, Role.ADMIN)
+
+
+@pytest.mark.asyncio
+async def test_inventory_sync_never_claims_numbers_it_does_not_already_hold(
+    db, tenant_factory, monkeypatch
+):
+    """Carrier accounts are the platform's and shared by every organisation, so
+    the carrier lists the whole platform's inventory. Syncing reconciles only
+    the syncing organisation's own numbers: it must not adopt an unallocated
+    number, nor touch another organisation's."""
+    from app.models import NumberStatus, PhoneNumber
+    from app.providers.base import PurchasedNumber
+    from app.services import numbers as number_service
+
+    alpha, beta = tenant_factory("Alpha"), tenant_factory("Beta")
+    held = {
+        "own_listed": "+61255500101",
+        "own_gone": "+61255500102",
+        "other_org": "+61255500103",
+    }
+    unallocated = "+61255500104"
+
+    def _number(tenant, phone):
+        db.add(
+            PhoneNumber(
+                tenant_id=tenant.id,
+                provider=Provider.CRAZYTEL,
+                phone_number=phone,
+                country="AU",
+                status=NumberStatus.RELEASED if phone == held["own_listed"] else NumberStatus.ACTIVE,
+            )
+        )
+
+    _number(alpha, held["own_listed"])
+    _number(alpha, held["own_gone"])
+    _number(beta, held["other_org"])
+    db.flush()
+
+    class Carrier:
+        async def list_owned_numbers(self, *, limit: int = 100):
+            listed = (held["own_listed"], held["other_org"], unallocated)
+            return [PurchasedNumber(phone_number=p, provider_sid=p[1:], country="AU") for p in listed]
+
+    monkeypatch.setattr(
+        number_service, "get_number_provider", lambda db, tenant_id, provider: Carrier()
+    )
+
+    await number_service.sync_inventory(db, tenant_id=alpha.id, provider=Provider.CRAZYTEL)
+
+    rows = {row.phone_number: row for row in db.query(PhoneNumber).all()}
+    assert unallocated not in rows
+    assert rows[held["own_listed"]].status is NumberStatus.ACTIVE
+    assert rows[held["own_gone"]].status is NumberStatus.RELEASED
+    assert rows[held["other_org"]].tenant_id == beta.id
+    assert rows[held["other_org"]].status is NumberStatus.ACTIVE

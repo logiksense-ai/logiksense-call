@@ -19,7 +19,7 @@ platform's own carrier accounts.
                           dial · reconcile · rotate · deliver webhooks
 
  voice engines : Vapi (tenant key), SignalWire (platform)
- carriers      : Twilio, Telnyx, SignalWire (platform) · Crazytel (tenant key)
+ carriers      : Twilio, Telnyx, SignalWire, Crazytel (platform)
  voices        : ElevenLabs   inbox: Chatwoot   PBX hand-off: any SIP (e.g. FreePBX)
 ```
 
@@ -137,9 +137,10 @@ webhooks and rules. It must pass on a clean checkout: it reads no developer
 * **Rotating credential keys:** put the new Fernet key first in
   `CREDENTIAL_ENCRYPTION_KEYS`, keep the old one listed until every stored
   credential has been re-saved.
-* **Providers:** each organisation enters its own Vapi, ElevenLabs and Crazytel
-  keys under Settings. Twilio, Telnyx and SignalWire are platform accounts set
-  in the environment.
+* **Providers:** each organisation enters its own Vapi and ElevenLabs keys
+  under Settings. Twilio, Telnyx, SignalWire and Crazytel are platform accounts
+  set in the environment; Crazytel also needs the API host's outbound IPs on
+  its allowed list (MyAccount → API Management).
 
 ## Repository layout
 
