@@ -27,7 +27,7 @@ from app.core.errors import ValidationError
 from app.core.phone import normalise_phone
 
 if TYPE_CHECKING:  # pragma: no cover - import only for the annotation
-    from app.providers.base import HandoffSpec, VoiceSpec
+    from app.providers.base import TransferSpec, VoiceSpec
 
 #: Used when a voice is chosen but no language is. SWML requires a language
 #: alongside a voice; every ElevenLabs multilingual model speaks this one.
@@ -316,14 +316,14 @@ _PLACEHOLDER = re.compile(r"\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}")
 def swml_placeholders(text: str) -> str:
     """Rewrite ``{{name}}`` as SWML's ``${vars.name}``.
 
-    Scripts are written once for every engine in Vapi's notation; SignalWire
+    Prompts are written once for every engine in Vapi's notation; SignalWire
     expands variables set with ``set`` as ``${vars.name}``.
     """
     return _PLACEHOLDER.sub(lambda match: "${vars." + match.group(1) + "}", text or "")
 
 
-def capture_post_prompt(fields: Sequence[Mapping[str, Any]]) -> str:
-    """The end-of-call instruction that returns the process's answers.
+def structured_output_prompt(fields: Sequence[Mapping[str, Any]]) -> str:
+    """The end-of-call instruction that returns the structured outputs' answers.
 
     SignalWire's post-prompt is answered by the model after the call; asking
     for JSON with named keys and limited values is SignalWire's own guidance
@@ -359,9 +359,9 @@ def swml_ai_agent(
     post_prompt_text: Optional[str] = None,
     context: Optional[Mapping[str, Any]] = None,
     voice: Optional["VoiceSpec"] = None,
-    handoff: Optional["HandoffSpec"] = None,
+    transfer: Optional["TransferSpec"] = None,
     first_message: Optional[str] = None,
-    capture: Sequence[Mapping[str, Any]] = (),
+    structured_outputs: Sequence[Mapping[str, Any]] = (),
 ) -> dict:
     """SWML document running SignalWire's native AI agent.
 
@@ -372,13 +372,13 @@ def swml_ai_agent(
     """
     text = (prompt or "").strip()
     if not text:
-        raise ValidationError("The agent has no prompt configured.")
+        raise ValidationError("The assistant has no system prompt configured.")
 
     ai: dict[str, Any] = {
         "prompt": {"text": swml_placeholders(text)},
         "post_prompt": {
             "text": (post_prompt_text or "").strip()
-            or (capture_post_prompt(capture) if capture else "")
+            or (structured_output_prompt(structured_outputs) if structured_outputs else "")
             or "Summarise the conversation, its outcome, and any follow-up required."
         },
     }
@@ -388,7 +388,7 @@ def swml_ai_agent(
         ai["post_prompt_url"] = _https_url(post_prompt_url)
     if (language := swml_language(voice)) is not None:
         ai["languages"] = [language]
-    if (functions := swaig_handoff_functions(handoff)) is not None:
+    if (functions := swaig_transfer_functions(transfer)) is not None:
         ai["SWAIG"] = {"functions": functions}
 
     steps: list[dict[str, Any]] = []
@@ -431,10 +431,10 @@ _FUNCTION_NAME = re.compile(r"[^a-z0-9]+")
 
 def swaig_function_name(label: str) -> str:
     slug = _FUNCTION_NAME.sub("_", label.strip().lower()).strip("_")[:40]
-    return f"hand_off_to_{slug or 'person'}"
+    return f"transfer_to_{slug or 'person'}"
 
 
-def swaig_handoff_functions(handoff: Optional["HandoffSpec"]) -> Optional[list[dict]]:
+def swaig_transfer_functions(transfer: Optional["TransferSpec"]) -> Optional[list[dict]]:
     """One SWAIG function per destination, each carrying its own transfer.
 
     The transfer is an inline SWML ``connect`` inside ``data_map.output``, so
@@ -444,15 +444,15 @@ def swaig_handoff_functions(handoff: Optional["HandoffSpec"]) -> Optional[list[d
     not do that reliably; a function per destination means the model chooses
     a *name* and the address is ours.
     """
-    if handoff is None or not handoff.destinations:
+    if transfer is None or not transfer.destinations:
         return None
 
     functions: list[dict] = []
-    for destination in handoff.destinations:
+    for destination in transfer.destinations:
         if destination.is_sip:
-            target = sip_uri(destination.target, field="hand-off destination")
+            target = sip_uri(destination.target, field="transfer destination")
         else:
-            target = e164(destination.target, field="hand-off destination")
+            target = e164(destination.target, field="transfer destination")
         spoken = (destination.message or "").strip() or (
             f"One moment, I'll put you through to {destination.label}."
         )

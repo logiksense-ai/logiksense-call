@@ -14,7 +14,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  */
 
 vi.mock('../api/endpoints', () => ({
-  processes: { list: vi.fn().mockResolvedValue([]), get: vi.fn(), variables: vi.fn().mockResolvedValue([]) },
+  assistants: { list: vi.fn().mockResolvedValue([]), get: vi.fn(), variables: vi.fn().mockResolvedValue([]) },
   calls: { get: vi.fn(), cancel: vi.fn(), dial: vi.fn(), human: vi.fn() },
   contacts: { list: vi.fn() },
   supervision: { setHold: vi.fn(), blindTransfer: vi.fn(), warmTransfer: vi.fn(), completeWarmTransfer: vi.fn() },
@@ -136,7 +136,7 @@ describe('calling yourself', () => {
 
     const talkThrough = await screen.findByLabelText(/Talk through/i);
     expect(talkThrough).toHaveValue('browser');
-    expect(within(talkThrough).getByRole('option', { name: /My mobile — set up in Settings/ })).toBeDisabled();
+    expect(within(talkThrough).getByRole('option', { name: /My mobile — set up in Org settings/ })).toBeDisabled();
     await screen.findByLabelText(/Call from/i);
     expect(screen.getByRole('button', { name: /^Call .* from this browser/i })).toBeEnabled();
   });

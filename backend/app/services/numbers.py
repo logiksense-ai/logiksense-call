@@ -26,6 +26,7 @@ from typing import Optional, Sequence
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core import brand
 from app.core.config import settings
 from app.core.errors import ConflictError, NotFoundError, ProviderError, ValidationError
 from app.core.phone import normalise_phone
@@ -280,9 +281,11 @@ def set_inbound_policy(db: Session, *, number: PhoneNumber, policy: NumberInboun
         can_host = number_engine(number.provider).hosts_inbound_agent
         if not can_host and not number.voice_engine_number_id:
             raise ValidationError(
-                f"{number.provider.value} cannot run the AI agent on an inbound call, "
-                "and this number is not connected to a voice engine. Use a SignalWire "
-                "or Crazytel number for AI-answered inbound, or set this one to ring a person."
+                f"The {brand.network_name(number.provider)} cannot run the assistant on an "
+                "inbound call, and this number is not connected to a voice engine. Use a "
+                f"number from the {brand.network_name(Provider.SIGNALWIRE)} or the "
+                f"{brand.network_name(Provider.CRAZYTEL)} for AI-answered inbound, or set "
+                "this one to ring a person."
             )
     if policy is NumberInboundPolicy.PERSON and number.assigned_to_user_id is None:
         raise ValidationError(

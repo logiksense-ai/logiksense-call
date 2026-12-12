@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Pause, Play, Search, Volume2 } from 'lucide-react';
 import { voices as voicesApi } from '../../api/endpoints';
 import { useDebounced, useQuery } from '../../hooks/useApi';
-import { PROVIDER_LABELS, labelFor } from '../../lib/format';
+import { ENGINE, ENGINE_LABELS, labelFor } from '../../lib/format';
 import { cn } from '../../lib/utils';
 import {
   Badge,
@@ -16,7 +16,7 @@ import {
 } from '../ui';
 
 /**
- * Choosing how the agent sounds.
+ * Choosing how the assistant sounds.
  *
  * Two things this has to get right, both of which are properties of the
  * *engine* the campaign dials through rather than of the voice:
@@ -77,7 +77,7 @@ export default function VoicePicker({ provider, value, onChange, disabled = fals
   if (!provider) {
     return (
       <p className="text-sm text-muted-foreground">
-        Choose a voice provider first — the voices available depend on it.
+        Choose a voice engine first — the voices available depend on it.
       </p>
     );
   }
@@ -131,7 +131,7 @@ export default function VoicePicker({ provider, value, onChange, disabled = fals
       {value?.voice_id && (
         <div className="space-y-4 rounded-lg border border-border bg-muted/30 p-4">
           <Field
-            label="Speech model"
+            label="Voice model"
             hint="Leave as the provider default unless you need a specific one."
           >
             <Select
@@ -181,7 +181,7 @@ export default function VoicePicker({ provider, value, onChange, disabled = fals
 
           <Field
             label="Language"
-            hint="The language the agent speaks. Required by SignalWire; Vapi infers it."
+            hint="The language the assistant speaks. Some engines need it; others work it out from the voice."
           >
             <Select
               value={value.language || ''}
@@ -218,8 +218,8 @@ function EngineNotice({ page, provider }) {
 
   return (
     <Callout size="sm">
-        {labelFor(PROVIDER_LABELS, provider)} speaks ElevenLabs’ stock voices only. Voices you cloned or
-        designed in your own ElevenLabs account are available on Vapi campaigns.
+        The {labelFor(ENGINE_LABELS, provider)} speaks stock voices only. Voices you cloned or designed
+        yourself are available on {ENGINE_LABELS[ENGINE.STUDIO]} campaigns.
       </Callout>
   );
 }

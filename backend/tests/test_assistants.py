@@ -1,17 +1,18 @@
-"""Call processes: AI calling set up from the portal, never in Vapi's dashboard.
+"""Assistants: AI calling set up from the portal, never in Vapi's dashboard.
 
-The client's requirement: a new AI calling process — script, purpose, the
-answers it must collect — is created by them, without new development each
-time and without opening the voice engine's own dashboard.
+The client's requirement: a new assistant — system prompt, purpose, the
+structured outputs it must collect — is created by them, without new
+development each time and without opening the voice engine's own dashboard.
 
-What these tests hold: a process is validated and stored; saving it builds
-the complete Vapi assistant (and its answer output and hand-off tool) and
+What these tests hold: an assistant is validated and stored; saving it builds
+the complete Vapi assistant (and its structured output and transfer tool) and
 saving again replaces it, so an edit made inside Vapi is detected and undone;
-a Vapi failure never loses the process; one in use cannot be deleted; a
-campaign, a single call and an inbound number all run the chosen process, or
-the default; the contact's details — including columns kept from an import —
-reach the script; and what the agent captures comes back from either engine,
-held to the field types, and is offered to rules.
+a Vapi failure never loses the assistant; one in use cannot be deleted; a
+campaign, a single call and an inbound number all run the chosen assistant,
+or the default; the contact's details — including columns kept from an
+import — reach the system prompt; and what the agent collects comes back
+from either engine, held to the structured output types, and is offered to
+rules.
 """
 from __future__ import annotations
 
@@ -25,8 +26,8 @@ from pydantic import SecretStr
 
 from app.core.config import settings
 from app.models import (
+    Assistant,
     Call,
-    CallProcess,
     CallStatus,
     Campaign,
     CampaignStatus,
@@ -37,13 +38,13 @@ from app.models import (
     TenantSettings,
 )
 from app.providers.base import CallSnapshot
-from app.services import automations, calls as call_service, contacts, dialer, processes
+from app.services import assistants, automations, calls as call_service, contacts, dialer
 
-SCRIPT = "You are calling {{first_name}} about invoice {{invoice_number}} for {{amount_owed}}. Be brief and polite."
+SYSTEM_PROMPT = "You are calling {{first_name}} about invoice {{invoice_number}} for {{amount_owed}}. Be brief and polite."
 
 
 # ---------------------------------------------------------------- helpers
-def _register(client, email="owner@process.example", organisation="Process Co") -> dict:
+def _register(client, email="owner@assistant.example", organisation="Assistant Co") -> dict:
     response = client.post(
         "/api/v1/auth/register",
         json={"email": email, "password": "Thunder-Valley-42", "full_name": "Owner", "organisation_name": organisation},
@@ -52,13 +53,13 @@ def _register(client, email="owner@process.example", organisation="Process Co") 
     return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
-def _process_body(**overrides) -> dict:
+def _assistant_body(**overrides) -> dict:
     body = {
         "name": "Payment reminder",
         "purpose": "Get a date the customer will pay the overdue invoice.",
-        "script": SCRIPT,
+        "system_prompt": SYSTEM_PROMPT,
         "first_message": "Hi {{first_name}}, it's Aussie Green Marks about your invoice.",
-        "capture_fields": [
+        "structured_outputs": [
             {"key": "promised_to_pay", "label": "Promised to pay", "type": "yes_no"},
             {"key": "pay_date", "label": "Date they will pay", "type": "date"},
             {"key": "amount", "label": "Amount they will pay", "type": "number"},
@@ -97,9 +98,9 @@ class StubVapi:
         self.outputs[output_id] = {"name": name, "description": description, "schema": schema}
         return output_id
 
-    async def ensure_handoff_tool(self, handoff, *, tool_id=None):
+    async def ensure_transfer_tool(self, transfer, *, tool_id=None):
         tool_id = tool_id or f"tool-{len(self.tools) + 1}"
-        self.tools[tool_id] = {"destinations": [item.target for item in handoff.destinations]}
+        self.tools[tool_id] = {"destinations": [item.target for item in transfer.destinations]}
         return tool_id
 
     async def fetch_assistant(self, assistant_id):
@@ -118,7 +119,7 @@ class StubVapi:
 @pytest.fixture
 def vapi(monkeypatch):
     stub = StubVapi()
-    monkeypatch.setattr(processes, "get_voice_provider", lambda db, tenant_id, provider: stub)
+    monkeypatch.setattr(assistants, "get_voice_provider", lambda db, tenant_id, provider: stub)
     monkeypatch.setattr(settings, "public_base_url", "https://api.example.com")
     return stub
 
@@ -129,23 +130,23 @@ def _connect_vapi(client, auth):
 
 
 # =============================================================== the editor
-def test_a_process_is_created_from_the_portal_without_vapi(api):
+def test_an_assistant_is_created_from_the_portal_without_vapi(api):
     auth = _register(api.client)
-    response = api.client.post("/api/v1/processes", headers=auth, json=_process_body())
+    response = api.client.post("/api/v1/assistants", headers=auth, json=_assistant_body())
     assert response.status_code == 201, response.text
     body = response.json()
     assert body["name"] == "Payment reminder"
-    assert [field["key"] for field in body["capture_fields"]] == ["promised_to_pay", "pay_date", "amount", "mood"]
-    assert body["vapi_status"] == "not_synced", "no Vapi key: it runs on SignalWire, nothing to sync"
+    assert [field["key"] for field in body["structured_outputs"]] == ["promised_to_pay", "pay_date", "amount", "mood"]
+    assert body["engine_sync_status"] == "not_synced", "no Vapi key: it runs on SignalWire, nothing to sync"
 
-    listed = api.client.get("/api/v1/processes", headers=auth).json()
+    listed = api.client.get("/api/v1/assistants", headers=auth).json()
     assert [item["name"] for item in listed] == ["Payment reminder"]
 
-    clash = api.client.post("/api/v1/processes", headers=auth, json=_process_body())
+    clash = api.client.post("/api/v1/assistants", headers=auth, json=_assistant_body())
     assert clash.status_code == 409
 
 
-def test_answer_fields_are_validated(api):
+def test_structured_outputs_are_validated(api):
     auth = _register(api.client)
     bad = [
         [{"key": "Bad Key", "label": "x"}],
@@ -154,7 +155,7 @@ def test_answer_fields_are_validated(api):
         [{"key": "a", "label": "A"}, {"key": "a", "label": "Again"}],
     ]
     for fields in bad:
-        response = api.client.post("/api/v1/processes", headers=auth, json=_process_body(capture_fields=fields))
+        response = api.client.post("/api/v1/assistants", headers=auth, json=_assistant_body(structured_outputs=fields))
         assert response.status_code == 422, fields
 
 
@@ -169,7 +170,7 @@ def test_variables_offer_built_ins_and_imported_columns(api):
         )
     )
     api.db.commit()
-    names = [item["name"] for item in api.client.get("/api/v1/processes/variables", headers=auth).json()]
+    names = [item["name"] for item in api.client.get("/api/v1/assistants/variables", headers=auth).json()]
     assert names[:2] == ["first_name", "last_name"]
     assert {"invoice_number", "amount_owed"} <= set(names)
 
@@ -178,11 +179,11 @@ def test_variables_offer_built_ins_and_imported_columns(api):
 def test_saving_builds_the_complete_vapi_assistant(api, vapi):
     auth = _register(api.client)
     _connect_vapi(api.client, auth)
-    body = _process_body(
-        handoff_settings={"destinations": [{"label": "Accounts", "target": "+61370101111", "description": "The customer disputes the invoice."}]}
+    body = _assistant_body(
+        transfer_settings={"destinations": [{"label": "Accounts", "target": "+61370101111", "description": "The customer disputes the invoice."}]}
     )
-    created = api.client.post("/api/v1/processes", headers=auth, json=body).json()
-    assert created["vapi_status"] == "synced"
+    created = api.client.post("/api/v1/assistants", headers=auth, json=body).json()
+    assert created["engine_sync_status"] == "synced"
 
     assistant = vapi.assistants["asst-1"]
     system = assistant["model"]["messages"][0]["content"]
@@ -195,7 +196,7 @@ def test_saving_builds_the_complete_vapi_assistant(api, vapi):
     assert assistant["artifactPlan"]["structuredOutputIds"] == ["so-1"]
     assert assistant["server"]["url"] == "https://api.example.com/api/v1/webhooks/vapi/report"
     assert assistant["server"]["headers"]["x-vapi-secret"], "callbacks are authenticated"
-    assert assistant["metadata"]["platform_process_id"] == created["id"]
+    assert assistant["metadata"]["platform_assistant_id"] == created["id"]
 
     schema = vapi.outputs["so-1"]["schema"]
     assert schema["properties"]["promised_to_pay"]["type"] == "boolean"
@@ -203,68 +204,68 @@ def test_saving_builds_the_complete_vapi_assistant(api, vapi):
     assert schema["properties"]["mood"]["enum"] == ["Happy", "Upset"]
 
     # Editing replaces the same assistant rather than creating another.
-    edited = api.client.put(f"/api/v1/processes/{created['id']}", headers=auth, json=_process_body(script=SCRIPT + " Never threaten.")).json()
-    assert edited["vapi_status"] == "synced"
+    edited = api.client.put(f"/api/v1/assistants/{created['id']}", headers=auth, json=_assistant_body(system_prompt=SYSTEM_PROMPT + " Never threaten.")).json()
+    assert edited["engine_sync_status"] == "synced"
     assert list(vapi.assistants) == ["asst-1"]
     assert "Never threaten." in vapi.assistants["asst-1"]["model"]["messages"][0]["content"]
-    # Hand-offs removed in the portal are removed from Vapi.
+    # Transfers removed in the portal are removed from Vapi.
     assert "tool-1" in vapi.deleted and vapi.assistants["asst-1"]["model"]["toolIds"] == []
 
 
 def test_an_edit_made_inside_vapi_is_detected_and_undone_by_sync(api, vapi):
     auth = _register(api.client)
     _connect_vapi(api.client, auth)
-    created = api.client.post("/api/v1/processes", headers=auth, json=_process_body()).json()
+    created = api.client.post("/api/v1/assistants", headers=auth, json=_assistant_body()).json()
 
     vapi.updated_at = "2026-10-08T11:30:00.000Z"  # someone edited it in Vapi
-    detail = api.client.get(f"/api/v1/processes/{created['id']}", headers=auth).json()
-    assert detail["vapi_status"] == "changed_in_vapi"
+    detail = api.client.get(f"/api/v1/assistants/{created['id']}", headers=auth).json()
+    assert detail["engine_sync_status"] == "changed_in_engine"
 
-    synced = api.client.post(f"/api/v1/processes/{created['id']}/sync", headers=auth).json()
-    assert synced["vapi_status"] == "synced"
+    synced = api.client.post(f"/api/v1/assistants/{created['id']}/sync", headers=auth).json()
+    assert synced["engine_sync_status"] == "synced"
 
 
-def test_a_vapi_failure_keeps_the_process_and_says_why(api, vapi):
+def test_a_vapi_failure_keeps_the_assistant_and_says_why(api, vapi):
     auth = _register(api.client)
     _connect_vapi(api.client, auth)
     vapi.fail_with = "The Vapi API key was rejected. Check it under Settings."
-    response = api.client.post("/api/v1/processes", headers=auth, json=_process_body())
+    response = api.client.post("/api/v1/assistants", headers=auth, json=_assistant_body())
     assert response.status_code == 201
     body = response.json()
-    assert body["vapi_status"] == "error"
-    assert "rejected" in body["vapi_sync_error"]
+    assert body["engine_sync_status"] == "error"
+    assert "rejected" in body["engine_sync_error"]
 
     vapi.fail_with = None
-    retried = api.client.post(f"/api/v1/processes/{body['id']}/sync", headers=auth).json()
-    assert retried["vapi_status"] == "synced" and retried["vapi_sync_error"] is None
+    retried = api.client.post(f"/api/v1/assistants/{body['id']}/sync", headers=auth).json()
+    assert retried["engine_sync_status"] == "synced" and retried["engine_sync_error"] is None
 
 
-def test_a_process_in_use_cannot_be_deleted_and_an_unused_one_leaves_vapi_clean(api, vapi):
+def test_an_assistant_in_use_cannot_be_deleted_and_an_unused_one_leaves_vapi_clean(api, vapi):
     auth = _register(api.client)
     _connect_vapi(api.client, auth)
-    used = api.client.post("/api/v1/processes", headers=auth, json=_process_body()).json()
-    api.client.put("/api/v1/settings", headers=auth, json={"default_process_id": used["id"]})
+    used = api.client.post("/api/v1/assistants", headers=auth, json=_assistant_body()).json()
+    api.client.put("/api/v1/settings", headers=auth, json={"default_assistant_id": used["id"]})
 
-    refused = api.client.delete(f"/api/v1/processes/{used['id']}", headers=auth)
+    refused = api.client.delete(f"/api/v1/assistants/{used['id']}", headers=auth)
     assert refused.status_code == 409
-    assert "default process" in refused.json()["error"]["message"]
+    assert "default assistant" in refused.json()["error"]["message"]
 
-    spare = api.client.post("/api/v1/processes", headers=auth, json=_process_body(name="Spare")).json()
-    assert api.client.delete(f"/api/v1/processes/{spare['id']}", headers=auth).status_code == 200
+    spare = api.client.post("/api/v1/assistants", headers=auth, json=_assistant_body(name="Spare")).json()
+    assert api.client.delete(f"/api/v1/assistants/{spare['id']}", headers=auth).status_code == 200
     assert {"asst-2", "so-2"} <= set(vapi.deleted)
 
 
-# ============================================================ using a process
-def _tenant_with_process(db, tenant_factory, *, assistant="asst-9") -> SimpleNamespace:
+# ========================================================= using an assistant
+def _tenant_with_assistant(db, tenant_factory, *, vapi_assistant="asst-9") -> SimpleNamespace:
     tenant = tenant_factory()
-    process = CallProcess(
-        tenant_id=tenant.id, name="Reminder", purpose="Collect a payment date.", script=SCRIPT,
-        first_message="Hello {{first_name}}", capture_fields=[{"key": "promised_to_pay", "label": "Promised", "type": "yes_no"}],
-        vapi_assistant_id=assistant,
+    assistant = Assistant(
+        tenant_id=tenant.id, name="Reminder", purpose="Collect a payment date.", system_prompt=SYSTEM_PROMPT,
+        first_message="Hello {{first_name}}", structured_outputs=[{"key": "promised_to_pay", "label": "Promised", "type": "yes_no"}],
+        vapi_assistant_id=vapi_assistant,
     )
-    db.add(process)
+    db.add(assistant)
     db.flush()
-    db.add(TenantSettings(tenant_id=tenant.id, default_process_id=process.id, ai_agent_prompt="Legacy prompt"))
+    db.add(TenantSettings(tenant_id=tenant.id, default_assistant_id=assistant.id, ai_agent_prompt="Legacy prompt"))
     customer = Customer(
         tenant_id=tenant.id, external_id="c1", first_name="Priya", last_name="Nair",
         phone_raw="0491570156", phone_e164="+61491570156", email="priya@example.com",
@@ -272,53 +273,53 @@ def _tenant_with_process(db, tenant_factory, *, assistant="asst-9") -> SimpleNam
     )
     db.add(customer)
     db.flush()
-    return SimpleNamespace(tenant=tenant, process=process, customer=customer)
+    return SimpleNamespace(tenant=tenant, assistant=assistant, customer=customer)
 
 
-def test_a_campaign_runs_its_process_or_the_default(db, tenant_factory):
-    world = _tenant_with_process(db, tenant_factory)
-    other = CallProcess(tenant_id=world.tenant.id, name="Survey", script=SCRIPT, capture_fields=[])
+def test_a_campaign_runs_its_assistant_or_the_default(db, tenant_factory):
+    world = _tenant_with_assistant(db, tenant_factory)
+    other = Assistant(tenant_id=world.tenant.id, name="Survey", system_prompt=SYSTEM_PROMPT, structured_outputs=[])
     db.add(other)
     db.flush()
 
-    with_own = Campaign(tenant_id=world.tenant.id, name="A", provider=Provider.VAPI, process_id=other.id, status=CampaignStatus.DRAFT)
+    with_own = Campaign(tenant_id=world.tenant.id, name="A", provider=Provider.VAPI, assistant_id=other.id, status=CampaignStatus.DRAFT)
     without = Campaign(tenant_id=world.tenant.id, name="B", provider=Provider.VAPI, status=CampaignStatus.DRAFT)
     by_hand = Campaign(tenant_id=world.tenant.id, name="C", provider=Provider.SIGNALWIRE, agent_prompt="Old style prompt", status=CampaignStatus.DRAFT)
     db.add_all([with_own, without, by_hand])
     db.flush()
 
-    assert dialer.resolve_agent(db, with_own).process_id == other.id
+    assert dialer.resolve_agent(db, with_own).assistant_id == other.id
     default = dialer.resolve_agent(db, without)
-    assert default.process_id == world.process.id
+    assert default.assistant_id == world.assistant.id
     assert default.agent_id == "asst-9"
     assert default.first_message == "Hello {{first_name}}"
     assert default.prompt.startswith("Purpose of this call: Collect a payment date.")
-    assert default.capture == ({"key": "promised_to_pay", "label": "Promised", "type": "yes_no"},)
+    assert default.structured_outputs == ({"key": "promised_to_pay", "label": "Promised", "type": "yes_no"},)
     # A campaign configured the old way keeps working exactly as it did.
     legacy = dialer.resolve_agent(db, by_hand)
-    assert legacy.process_id is None and legacy.prompt == "Old style prompt"
+    assert legacy.assistant_id is None and legacy.prompt == "Old style prompt"
 
 
-def test_the_contact_reaches_the_script_including_imported_columns(db, tenant_factory):
-    world = _tenant_with_process(db, tenant_factory)
+def test_the_contact_reaches_the_system_prompt_including_imported_columns(db, tenant_factory):
+    world = _tenant_with_assistant(db, tenant_factory)
     campaign = Campaign(tenant_id=world.tenant.id, name="March reminders", provider=Provider.VAPI, status=CampaignStatus.DRAFT)
-    variables = processes.call_variables(world.customer, campaign=campaign)
+    variables = assistants.call_variables(world.customer, campaign=campaign)
     assert variables["first_name"] == "Priya"
     assert variables["invoice_number"] == "INV-204", "an imported column, under its placeholder name"
     assert variables["phone"] == "+61491570156", "a built-in is never replaced by a column of the same name"
     assert variables["campaign_name"] == "March reminders"
-    assert variables["contact_first_name"] == "Priya", "scripts written before processes still work"
+    assert variables["contact_first_name"] == "Priya", "prompts written before assistants still work"
 
 
-def test_a_vapi_campaign_will_not_start_on_a_process_not_yet_in_vapi(api):
+def test_a_vapi_campaign_will_not_start_on_an_assistant_not_yet_in_vapi(api):
     auth = _register(api.client)
     api.client.put("/api/v1/settings", headers=auth, json={"vapi_api_key": "vapi_test_key"})
-    process = api.client.post("/api/v1/processes", headers=auth, json=_process_body()).json()
+    assistant = api.client.post("/api/v1/assistants", headers=auth, json=_assistant_body()).json()
     tenant_id = api.db.query(TenantSettings).first().tenant_id
     from tests.conftest import pay_from_credit
 
     pay_from_credit(api.db, tenant_id)               # a plan that includes campaigns
-    campaign = Campaign(tenant_id=tenant_id, name="Run", provider=Provider.VAPI, process_id=process["id"], status=CampaignStatus.DRAFT, created_by_user_id=1)
+    campaign = Campaign(tenant_id=tenant_id, name="Run", provider=Provider.VAPI, assistant_id=assistant["id"], status=CampaignStatus.DRAFT, created_by_user_id=1)
     api.db.add(campaign)
     api.db.flush()
     customer = Customer(tenant_id=tenant_id, external_id="x", first_name="A", last_name="B", phone_raw="0491570156", phone_e164="+61491570156", source="import", status="new")
@@ -331,7 +332,7 @@ def test_a_vapi_campaign_will_not_start_on_a_process_not_yet_in_vapi(api):
 
     response = api.client.post(f"/api/v1/campaigns/{campaign.id}/start", headers=auth)
     assert response.status_code == 409
-    assert "not in Vapi yet" in response.json()["error"]["message"]
+    assert "not on the Studio engine yet" in response.json()["error"]["message"]
 
 
 # ================================================================ answers
@@ -339,9 +340,9 @@ def test_vapi_answers_land_on_the_call_held_to_the_field_types(db, tenant_factor
     from app.providers.vapi import VapiProvider
     from app.providers.base import ProviderCredentials
 
-    world = _tenant_with_process(db, tenant_factory)
-    world.process.capture_fields = _process_body()["capture_fields"]
-    call = Call(tenant_id=world.tenant.id, provider=Provider.VAPI, to_number="+61491570156", provider_call_id="v-1", status=CallStatus.IN_PROGRESS, process_id=world.process.id)
+    world = _tenant_with_assistant(db, tenant_factory)
+    world.assistant.structured_outputs = _assistant_body()["structured_outputs"]
+    call = Call(tenant_id=world.tenant.id, provider=Provider.VAPI, to_number="+61491570156", provider_call_id="v-1", status=CallStatus.IN_PROGRESS, assistant_id=world.assistant.id)
     db.add(call)
     db.flush()
 
@@ -370,8 +371,8 @@ def test_signalwire_answers_come_from_the_post_prompt(db, tenant_factory, monkey
     from app.providers.registry import platform_credentials
     from app.providers.signalwire import SignalWireProvider
 
-    world = _tenant_with_process(db, tenant_factory)
-    call = Call(tenant_id=world.tenant.id, provider=Provider.SIGNALWIRE, to_number="+61491570156", provider_call_id="sw-1", status=CallStatus.IN_PROGRESS, process_id=world.process.id)
+    world = _tenant_with_assistant(db, tenant_factory)
+    call = Call(tenant_id=world.tenant.id, provider=Provider.SIGNALWIRE, to_number="+61491570156", provider_call_id="sw-1", status=CallStatus.IN_PROGRESS, assistant_id=world.assistant.id)
     db.add(call)
     db.flush()
 
@@ -386,7 +387,7 @@ def test_signalwire_answers_come_from_the_post_prompt(db, tenant_factory, monkey
     assert call.answers == {"promised_to_pay": True}
 
 
-def test_a_call_without_a_process_ignores_stray_answers(db, tenant_factory):
+def test_a_call_without_an_assistant_ignores_stray_answers(db, tenant_factory):
     tenant = tenant_factory()
     call = Call(tenant_id=tenant.id, provider=Provider.VAPI, to_number="+61491570156", provider_call_id="v-2", status=CallStatus.IN_PROGRESS)
     db.add(call)
@@ -395,8 +396,8 @@ def test_a_call_without_a_process_ignores_stray_answers(db, tenant_factory):
     assert call.answers is None
 
 
-def test_rules_can_test_the_answers_a_process_captures(db, tenant_factory):
-    world = _tenant_with_process(db, tenant_factory)
+def test_rules_can_test_the_answers_an_assistant_collects(db, tenant_factory):
+    world = _tenant_with_assistant(db, tenant_factory)
     events = {item["event"]: item for item in automations.catalogue(db, world.tenant.id)}
     from app.models.enums import WebhookEvent
 
@@ -406,14 +407,14 @@ def test_rules_can_test_the_answers_a_process_captures(db, tenant_factory):
 
 
 # ================================================================ engines
-def test_signalwire_runs_the_process_inline():
+def test_signalwire_runs_the_assistant_inline():
     from app.providers.markup import swml_ai_agent
 
     document = swml_ai_agent(
         "Purpose of this call: x\n\nHi {{first_name}}",
         answer_first=False,
         first_message="Hello {{first_name}}",
-        capture=[{"key": "promised_to_pay", "label": "Promised", "type": "yes_no"}],
+        structured_outputs=[{"key": "promised_to_pay", "label": "Promised", "type": "yes_no"}],
         context={"first_name": "Priya"},
     )
     steps = document["sections"]["main"]
@@ -424,21 +425,21 @@ def test_signalwire_runs_the_process_inline():
     assert '"promised_to_pay": Promised, true or false.' in ai["post_prompt"]["text"]
 
 
-def test_an_inbound_signalwire_call_runs_the_numbers_process_with_the_callers_details(api, monkeypatch):
-    signing_key = "PSK_process_test"
+def test_an_inbound_signalwire_call_runs_the_numbers_assistant_with_the_callers_details(api, monkeypatch):
+    signing_key = "PSK_assistant_test"
     monkeypatch.setattr(settings, "signalwire_signing_key", SecretStr(signing_key))
     monkeypatch.setattr(settings, "public_base_url", "https://api.example.com")
     from app.models import Tenant, TenantStatus
 
     db = api.db
-    tenant = Tenant(name="Inbound Process Co", slug="ipc", status=TenantStatus.ACTIVE)
+    tenant = Tenant(name="Inbound Assistant Co", slug="iac", status=TenantStatus.ACTIVE)
     db.add(tenant)
     db.flush()
-    process = CallProcess(tenant_id=tenant.id, name="Reception", script="Greet {{first_name}} warmly and take a message.", capture_fields=[{"key": "reason", "label": "Reason for calling", "type": "text"}])
-    db.add(process)
+    assistant = Assistant(tenant_id=tenant.id, name="Reception", system_prompt="Greet {{first_name}} warmly and take a message.", structured_outputs=[{"key": "reason", "label": "Reason for calling", "type": "text"}])
+    db.add(assistant)
     db.flush()
     db.add(TenantSettings(tenant_id=tenant.id))
-    db.add(PhoneNumber(tenant_id=tenant.id, provider=Provider.SIGNALWIRE, phone_number="+61355508350", country="AU", status=NumberStatus.ACTIVE, process_id=process.id))
+    db.add(PhoneNumber(tenant_id=tenant.id, provider=Provider.SIGNALWIRE, phone_number="+61355508350", country="AU", status=NumberStatus.ACTIVE, assistant_id=assistant.id))
     db.add(Customer(tenant_id=tenant.id, external_id="known", first_name="Priya", last_name="Nair", phone_raw="+61491570156", phone_e164="+61491570156", source="import", status="new"))
     db.commit()
 
@@ -456,14 +457,14 @@ def test_an_inbound_signalwire_call_runs_the_numbers_process_with_the_callers_de
     assert '"reason"' in ai["post_prompt"]["text"]
 
     db.expire_all()
-    assert db.query(Call).filter(Call.provider_call_id == "sw-in-9").one().process_id == process.id
+    assert db.query(Call).filter(Call.provider_call_id == "sw-in-9").one().assistant_id == assistant.id
 
 
-def test_a_bridged_number_answers_with_its_process_assistant(db, tenant_factory):
+def test_a_bridged_number_answers_with_its_assistants_vapi_assistant(db, tenant_factory):
     from app.services.carriers import inbound_assistant_id
 
-    world = _tenant_with_process(db, tenant_factory, assistant="asst-default")
-    own = CallProcess(tenant_id=world.tenant.id, name="Own", script=SCRIPT, capture_fields=[], vapi_assistant_id="asst-own")
+    world = _tenant_with_assistant(db, tenant_factory, vapi_assistant="asst-default")
+    own = Assistant(tenant_id=world.tenant.id, name="Own", system_prompt=SYSTEM_PROMPT, structured_outputs=[], vapi_assistant_id="asst-own")
     db.add(own)
     db.flush()
     settings_row = db.query(TenantSettings).filter_by(tenant_id=world.tenant.id).one()
@@ -472,7 +473,7 @@ def test_a_bridged_number_answers_with_its_process_assistant(db, tenant_factory)
     db.flush()
 
     assert inbound_assistant_id(db, number, settings_row) == "asst-default"
-    number.process_id = own.id
+    number.assistant_id = own.id
     assert inbound_assistant_id(db, number, settings_row) == "asst-own"
 
 
@@ -549,7 +550,7 @@ def test_a_vapi_recording_plays_without_exposing_the_private_url(api, monkeypatc
 
     from app.providers import vapi as vapi_module
 
-    auth, call = _call_whose_recording_is_private(api, "recordings@process.example")
+    auth, call = _call_whose_recording_is_private(api, "recordings@assistant.example")
     detail = api.client.get(f"/api/v1/calls/{call.id}", headers=auth)
     assert detail.status_code == 200, detail.text
     link = detail.json()["recording_url"]
@@ -592,7 +593,7 @@ def test_a_recording_redirect_onto_a_private_host_is_not_fetched(api, monkeypatc
 
     from app.providers import vapi as vapi_module
 
-    auth, call = _call_whose_recording_is_private(api, "recordings-private@process.example")
+    auth, call = _call_whose_recording_is_private(api, "recordings-private@assistant.example")
     link = api.client.get(f"/api/v1/calls/{call.id}", headers=auth).json()["recording_url"]
     seen = []
 

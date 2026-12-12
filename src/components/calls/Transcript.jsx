@@ -10,7 +10,7 @@ import { cn } from '../../lib/utils';
  * Takes either stored ``text`` (parsed into turns) or live ``turns`` already
  * split by speaker, so a call log and a conversation in progress read alike.
  */
-export default function Transcript({ text, turns: liveTurns, contactLabel = 'Contact', agentLabel = 'Agent' }) {
+export default function Transcript({ text, turns: liveTurns, contactLabel = 'Contact', agentLabel = 'Assistant' }) {
   const parsed = React.useMemo(() => (liveTurns ? null : parseTranscript(text)), [liveTurns, text]);
   const turns = liveTurns || parsed;
 

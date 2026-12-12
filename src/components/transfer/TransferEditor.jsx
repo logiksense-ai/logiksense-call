@@ -1,25 +1,25 @@
 import React from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import { PROVIDER_LABELS, labelFor } from '../../lib/format';
+import { ENGINE, ENGINE_LABELS, labelFor } from '../../lib/format';
 import { Button, Callout, Field, Input, Textarea, Toggle } from '../ui';
 
 /**
- * Where the agent may hand a live call to a person.
+ * Where the assistant may transfer a live call to a person.
  *
  * Each destination is an extension or queue on the organisation's own PBX (a
  * SIP address) or a phone number, plus the sentence the agent reads to decide
- * *when* to hand off. That sentence is the only steering the model gets, so the
+ * *when* to transfer. That sentence is the only steering the model gets, so the
  * form asks for it as a description of the caller's situation, not a menu
  * label.
  *
  * Whether the person can be briefed before the caller is connected (a warm
- * hand-off) is a property of the engine, published by the server. The switch
+ * transfer) is a property of the engine, published by the server. The switch
  * is disabled — with the reason — rather than allowed and downgraded later.
  */
 
 const EMPTY = { label: '', target: '', description: '', warm: false, message: '' };
 
-export default function HandoffEditor({
+export default function TransferEditor({
   provider,
   value,
   onChange,
@@ -43,14 +43,14 @@ export default function HandoffEditor({
     <div className="space-y-4">
       {!supportsWarm && provider && (
         <Callout size="sm">
-            {labelFor(PROVIDER_LABELS, provider)} connects the caller straight
-            through. Briefing the person first is available on Vapi campaigns.
+            The {labelFor(ENGINE_LABELS, provider)} connects the caller straight
+            through. Warm transfer is available on {ENGINE_LABELS[ENGINE.STUDIO]} campaigns.
           </Callout>
       )}
 
       {destinations.length === 0 && (
         <p className="text-sm text-muted-foreground">
-          No hand-off destinations. The agent will finish every call itself.
+          No transfer destinations. The assistant will finish every call itself.
         </p>
       )}
 
@@ -58,7 +58,7 @@ export default function HandoffEditor({
         {destinations.map((item, index) => (
           <li key={index} className="space-y-3 rounded-lg border border-border p-4">
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Name" hint="What the agent calls it, e.g. Sales team">
+              <Field label="Name" hint="What the assistant calls it, e.g. Sales team">
                 <Input
                   value={item.label}
                   disabled={disabled}
@@ -75,8 +75,8 @@ export default function HandoffEditor({
               </Field>
             </div>
             <Field
-              label="When to hand off"
-              hint="Describe the caller's situation. The agent reads this to decide."
+              label="When to transfer"
+              hint="Describe the caller's situation. The assistant reads this to decide."
             >
               <Textarea
                 value={item.description}
@@ -85,7 +85,7 @@ export default function HandoffEditor({
                 onChange={(event) => update(index, { description: event.target.value })}
               />
             </Field>
-            <Field label="Said to the caller" hint="Optional. Spoken as the hand-off begins.">
+            <Field label="Transfer message" hint="Optional. Spoken to the caller as the transfer begins.">
               <Input
                 value={item.message || ''}
                 disabled={disabled}
@@ -98,10 +98,10 @@ export default function HandoffEditor({
                 checked={Boolean(item.warm)}
                 disabled={disabled || !supportsWarm}
                 onChange={(checked) => update(index, { warm: checked })}
-                label="Brief the person first"
+                label="Warm transfer"
                 description={
                   supportsWarm
-                    ? 'The agent summarises the conversation to whoever answers, then connects the caller.'
+                    ? 'The assistant briefs whoever answers on the conversation, then connects the caller.'
                     : 'Not available on this engine.'
                 }
               />
@@ -130,7 +130,7 @@ export default function HandoffEditor({
 }
 
 /** True when every destination has what the server requires. */
-export function handoffComplete(value) {
+export function transferComplete(value) {
   const items = value?.destinations || [];
   return (
     items.length > 0 &&
@@ -142,7 +142,7 @@ export function handoffComplete(value) {
 }
 
 /** Blank optional fields are omitted rather than sent as empty strings. */
-export function handoffPayload(value) {
+export function transferPayload(value) {
   if (!value?.destinations?.length) return null;
   return {
     destinations: value.destinations.map(({ message, ...rest }) => ({

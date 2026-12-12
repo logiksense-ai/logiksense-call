@@ -16,19 +16,20 @@ from typing import Any, Mapping, Optional
 
 import httpx
 
+from app.core import brand
 from app.core.config import settings
 from app.core.errors import ProviderError, ProviderNotConfiguredError
 from app.models.enums import CallStatus, Provider
 from app.providers.base import (
-    AgentHandoff,
     AgentSpec,
+    AgentTransfer,
     CallSnapshot,
-    HandoffSpec,
     OutboundCallRequest,
     PlacedCall,
     ProviderCredentials,
     SipDestination,
     SipTrunk,
+    TransferSpec,
     VoiceSpec,
 )
 
@@ -36,6 +37,8 @@ logger = logging.getLogger(__name__)
 
 BASE_URL = "https://api.vapi.ai"
 PROVIDER_LABEL = "Vapi"
+#: What customers call this engine; its own name never reaches them.
+ENGINE = brand.engine_name(Provider.VAPI)
 #: Combined mono first: that is the single track a person listens to. Stereo
 #: is the fallback when the provider only kept the two-channel file.
 _RECORDING_LEAVES = ("mono-recording", "stereo-recording")
@@ -64,12 +67,12 @@ class VapiProvider:
     supports_custom_voices = True
     #: Vapi can brief the receiving person (a spoken summary or message) before
     #: connecting the caller.
-    supports_warm_handoff = True
+    supports_warm_transfer = True
 
     def __init__(self, credentials: ProviderCredentials, *, timeout: float = 30.0):
         if not credentials.api_key:
             raise ProviderNotConfiguredError(
-                "No Vapi API key is configured. Add one under Settings before "
+                "No Vapi API key is configured. Add one under Org settings before "
                 "placing calls.",
                 provider=PROVIDER_LABEL,
             )
@@ -100,7 +103,7 @@ class VapiProvider:
 
         if response.status_code == 401:
             raise ProviderError(
-                "The Vapi API key was rejected. Check it under Settings.",
+                "The Vapi API key was rejected. Check it under Org settings.",
                 provider=PROVIDER_LABEL,
                 upstream=response.text[:500],
             )
@@ -138,12 +141,12 @@ class VapiProvider:
     async def place_call(self, request: OutboundCallRequest) -> PlacedCall:
         if not request.agent.agent_id:
             raise ProviderNotConfiguredError(
-                "This campaign has no Vapi assistant selected.",
+                f"This campaign has no {ENGINE} assistant selected.",
                 provider=PROVIDER_LABEL,
             )
         if not request.from_number_id:
             raise ProviderNotConfiguredError(
-                "No Vapi phone number is configured for outbound calls.",
+                f"No {ENGINE} phone number is configured for outbound calls.",
                 provider=PROVIDER_LABEL,
             )
 
@@ -279,7 +282,7 @@ class VapiProvider:
     async def save_structured_output(
         self, *, name: str, description: str, schema: Mapping[str, Any], output_id: Optional[str] = None
     ) -> str:
-        """The answers to capture, as one Vapi structured output.
+        """The assistant's structured outputs, as one Vapi structured output.
 
         Vapi's recommended way to extract data from a call; results arrive on
         the end-of-call report under ``artifact.structuredOutputs``.
@@ -296,7 +299,7 @@ class VapiProvider:
         created = (payload or {}).get("id")
         if not created:
             raise ProviderError(
-                "Vapi accepted the answer fields but returned no identifier.",
+                f"The {ENGINE} accepted the answer fields but returned no identifier.",
                 provider=PROVIDER_LABEL,
                 upstream=str(payload)[:500],
             )
@@ -316,18 +319,18 @@ class VapiProvider:
             if "recognise" not in exc.message:
                 raise
 
-    # ------------------------------------------------------------ hand-off
-    async def ensure_handoff_tool(
-        self, handoff: HandoffSpec, *, tool_id: Optional[str] = None
+    # ------------------------------------------------------------ transfer
+    async def ensure_transfer_tool(
+        self, transfer: TransferSpec, *, tool_id: Optional[str] = None
     ) -> str:
-        """Create or update the ``transferCall`` tool that renders a hand-off.
+        """Create or update the ``transferCall`` tool that renders a transfer.
 
         Vapi attaches tools to an assistant by id, so the destinations have to
         exist as a tool first. One tool per settings row, updated in place:
         Vapi replaces ``destinations`` wholesale on PATCH, which is exactly the
         semantics the saved document has.
         """
-        body = _handoff_tool_payload(handoff)
+        body = _transfer_tool_payload(transfer)
         if tool_id:
             try:
                 await self._request("PATCH", f"/tool/{tool_id}", json=body)
@@ -341,7 +344,7 @@ class VapiProvider:
         created = (payload or {}).get("id")
         if not created:
             raise ProviderError(
-                "Vapi accepted the hand-off tool but returned no identifier.",
+                f"The {ENGINE} accepted the transfer tool but returned no identifier.",
                 provider=PROVIDER_LABEL,
                 upstream=str(payload)[:500],
             )
@@ -374,7 +377,7 @@ class VapiProvider:
         await self._request("PATCH", f"/assistant/{assistant_id}", json={"model": model})
         return True
 
-    def parse_transfer(self, payload: Mapping[str, Any]) -> Optional[AgentHandoff]:
+    def parse_transfer(self, payload: Mapping[str, Any]) -> Optional[AgentTransfer]:
         """A ``transfer-update`` message, or None for anything else.
 
         This is how the platform learns the *agent* handed a call off — the
@@ -393,7 +396,7 @@ class VapiProvider:
         if not target:
             return None
         plan = destination.get("transferPlan") if isinstance(destination.get("transferPlan"), dict) else {}
-        return AgentHandoff(
+        return AgentTransfer(
             provider_call_id=call_id,
             target=target,
             warm=str(plan.get("mode") or "").startswith("warm"),
@@ -436,7 +439,7 @@ class VapiProvider:
         credential_id = (payload or {}).get("id")
         if not credential_id:
             raise ProviderError(
-                "Vapi accepted the SIP trunk but returned no credential id.",
+                f"The {ENGINE} accepted the SIP trunk but returned no credential id.",
                 provider=PROVIDER_LABEL,
                 upstream=str(payload)[:500],
             )
@@ -453,8 +456,8 @@ class VapiProvider:
         """
         if not inbound_ips:
             raise ProviderNotConfiguredError(
-                "The carrier's SIP host resolved to no public IPv4 address, so Vapi "
-                "cannot match its inbound calls. Check the trunk's SIP domain.",
+                "The carrier's SIP host resolved to no public IPv4 address, so the "
+                f"{ENGINE} cannot match its inbound calls. Check the trunk's SIP domain.",
                 provider=PROVIDER_LABEL,
             )
         gateways = [{"ip": outbound_host, "inboundEnabled": False}] + [
@@ -523,7 +526,7 @@ class VapiProvider:
         number_id = (payload or {}).get("id")
         if not number_id:
             raise ProviderError(
-                "Vapi accepted the number but returned no identifier.",
+                f"The {ENGINE} accepted the number but returned no identifier.",
                 provider=PROVIDER_LABEL,
                 upstream=str(payload)[:500],
             )
@@ -770,12 +773,12 @@ def _transcript_from_messages(messages: Any) -> Optional[str]:
     return "\n".join(lines) or None
 
 
-#: Vapi's own names for how a hand-off is performed.
+#: Vapi's own names for how a transfer is performed.
 _BLIND = "blind-transfer"
 _WARM = "warm-transfer-say-summary"
 
 
-def _handoff_tool_payload(handoff: HandoffSpec) -> dict[str, Any]:
+def _transfer_tool_payload(transfer: TransferSpec) -> dict[str, Any]:
     """The transferCall tool body for a set of destinations.
 
     ``description`` on each destination is what the model chooses by — it is
@@ -784,7 +787,7 @@ def _handoff_tool_payload(handoff: HandoffSpec) -> dict[str, Any]:
     connected; a plain one connects immediately.
     """
     destinations: list[dict[str, Any]] = []
-    for item in handoff.destinations:
+    for item in transfer.destinations:
         entry: dict[str, Any] = {
             "type": "sip" if item.is_sip else "number",
             "description": f"{item.label}: {item.description}"[:500],
@@ -801,7 +804,7 @@ def _handoff_tool_payload(handoff: HandoffSpec) -> dict[str, Any]:
     return {
         "destinations": destinations,
         "function": {
-            "name": "hand_off_to_person",
+            "name": "transfer_to_person",
             "description": (
                 "Hand the call to a person when the caller needs one. Choose the "
                 "destination whose description matches what the caller needs."

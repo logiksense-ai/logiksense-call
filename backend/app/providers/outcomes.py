@@ -37,7 +37,7 @@ def _c(outcome: CallOutcome, status: CallStatus, label: str, retryable: bool) ->
     return Classification(outcome=outcome, status=status, label=label, retryable=retryable)
 
 
-ANSWERED = _c(CallOutcome.ANSWERED_HUMAN, CallStatus.COMPLETED, "The recipient answered and spoke with the agent.", False)
+ANSWERED = _c(CallOutcome.ANSWERED_HUMAN, CallStatus.COMPLETED, "The recipient answered and spoke with the assistant.", False)
 CONNECTED = _c(CallOutcome.CONNECTED, CallStatus.COMPLETED, "The call connected and completed.", False)
 VOICEMAIL = _c(CallOutcome.VOICEMAIL, CallStatus.COMPLETED, "The call reached voicemail.", True)
 NO_ANSWER = _c(CallOutcome.NO_ANSWER, CallStatus.COMPLETED, "The recipient did not answer.", True)
@@ -80,7 +80,7 @@ _EXACT: dict[str, Classification] = {
     # --- The platform's own voice engine (agent-runtime) -------------------
     "contact-hung-up": ANSWERED,
     "agent-ended-call": ANSWERED,
-    "handed-off": ANSWERED,
+    "transferred": ANSWERED,
     "max-duration-reached": CONNECTED,
     "silence-timeout": CONNECTED,
     "declined": REJECTED,

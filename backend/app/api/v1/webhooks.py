@@ -31,10 +31,10 @@ from app.core.security import decrypt_secret
 from app.providers.base import ProviderCredentials
 from app.core.phone import normalise_phone
 from app.services import (
+    assistants as assistant_service,
     calls as call_service,
     dialer,
     human_calls,
-    processes as process_service,
     supervision as supervision_service,
 )
 
@@ -75,16 +75,16 @@ async def vapi_callback(
 
     # The agent handing a call to a person arrives as its own message type,
     # carrying the destination the end-of-call report will not.
-    handoff = provider.parse_transfer(payload)
-    if handoff is not None:
+    transfer = provider.parse_transfer(payload)
+    if transfer is not None:
         call = call_service.find_by_provider_call_id(
-            db, provider=Provider.VAPI, provider_call_id=handoff.provider_call_id
+            db, provider=Provider.VAPI, provider_call_id=transfer.provider_call_id
         )
         if call is None:
             return ACKNOWLEDGED
         secret = _tenant_vapi_secret(db, call.tenant_id)
         webhook_auth.verify_vapi(signature=x_vapi_secret, body=body, secret=secret)
-        supervision_service.record_agent_handoff(db, call=call, handoff=handoff)
+        supervision_service.record_agent_transfer(db, call=call, transfer=transfer)
         db.commit()
         return ACKNOWLEDGED
 
@@ -113,8 +113,8 @@ async def vapi_callback(
             provider_call_id=snapshot.provider_call_id,
             engine=Provider.VAPI,
         )
-        process = process_service.resolve(db, number.tenant_id, process_id=number.process_id)
-        call.process_id = process.id if process is not None else None
+        assistant = assistant_service.resolve(db, number.tenant_id, assistant_id=number.assistant_id)
+        call.assistant_id = assistant.id if assistant is not None else None
         logger.info(
             "inbound_call_recorded provider=vapi tenant_id=%s number=%s call_id=%s",
             number.tenant_id, number.phone_number, call.id,
@@ -211,19 +211,19 @@ async def signalwire_inbound(
             swml_message("This number is not set up to reach a person yet.")
         )
 
-    agent = dialer.resolve_tenant_agent(db, number.tenant_id, process_id=number.process_id)
+    agent = dialer.resolve_tenant_agent(db, number.tenant_id, assistant_id=number.assistant_id)
     if not agent.prompt:
         return _json_response(
             swml_message("This number is not configured to take calls yet.")
         )
 
     call = call_service.record_inbound(db, number=number, caller=caller, provider_call_id=call_id)
-    call.process_id = agent.process_id
+    call.assistant_id = agent.assistant_id
     db.commit()
 
-    # The caller is matched to a contact on the way in, so the script can use
+    # The caller is matched to a contact on the way in, so the prompt can use
     # what is known about them, exactly as on an outbound call.
-    variables = process_service.call_variables(call.customer)
+    variables = assistant_service.call_variables(call.customer)
     if caller:
         variables["caller_number"] = caller
     return _json_response(
@@ -233,9 +233,9 @@ async def signalwire_inbound(
             post_prompt_url=call_service.callback_url("/api/v1/webhooks/signalwire/report"),
             context=variables or None,
             voice=agent.voice,
-            handoff=agent.handoff,
+            transfer=agent.transfer,
             first_message=agent.first_message,
-            capture=agent.capture,
+            structured_outputs=agent.structured_outputs,
         )
     )
 

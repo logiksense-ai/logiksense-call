@@ -39,7 +39,7 @@ These other header names are also recognised:
 - Email: `Email Address`
 - Customer ID: `ID`, `Contact ID`, `Reference`
 
-Any other column is kept. If the sheet has `Installation date` or `Suburb`, that value is stored on the contact. A call script can use it by name, for example `{{installation_date}}` or `{{suburb}}`.
+Any other column is kept. If the sheet has `Installation date` or `Suburb`, that value is stored on the contact. An assistant's system prompt can use it by name, for example `{{installation_date}}` or `{{suburb}}`.
 
 ### Local numbers
 
@@ -64,7 +64,7 @@ A contact can be added and still show as **cannot be called**. The number could 
 Use this when you want one number called now.
 
 1. Search for the contact, or type the number. `+61 491 570 156` is the safest form.
-2. Leave **Call process** on the default, unless this call needs a different script.
+2. Leave **Assistant** on the default, unless this call needs a different assistant.
 3. If you typed a number instead of picking a contact, enter the first name and last name. The agent uses them.
 4. Click **Send the agent**.
 
@@ -85,7 +85,7 @@ A supervisor clicks **New campaign**.
 | Name | A name you will recognise, for example `March installation checks`. |
 | Description | Optional. |
 | Voice provider | Leave the one already selected. |
-| Call process | Leave **Use the default process**, unless this batch needs a different script. |
+| Assistant | Leave **Use the default assistant**, unless this batch needs a different assistant. |
 | Calls from / Calls until | The daily window. Each person is called in their own time zone. The starting window is 9:00 to 20:00. |
 | Days | The days they may be called. Monday to Friday is the start. |
 | Concurrent calls | How many calls can be on the phone at the same time. Starts at 5. |
@@ -111,7 +111,7 @@ To run another batch later, create another campaign, or pause this one, add more
 
 **Where:** Call history. The **Dashboard** is the summary for the last 7, 30, or 90 days.
 
-Open a call to see the outcome, the length, the transcript, the summary, the recording when one was sent, and **What the agent found out**.
+Open a call to see the outcome, the length, the transcript, the summary, the recording when one was sent, and the **Structured outputs** the assistant collected.
 
 **Refresh from provider** asks again for a result that has not arrived yet.
 
@@ -121,10 +121,10 @@ Open a call to see the outcome, the length, the transcript, the summary, the rec
 
 Add a number here when someone must not be called. Campaigns and single calls both refuse that number.
 
-## The script the agent follows
+## The assistant that makes the calls
 
-**Where:** Call processes.
+**Where:** Assistants.
 
-You do not need to change this for a normal batch. The default process is already the installation-verification agent. A campaign or a single call uses it when **Call process** is left on the default.
+You do not need to change this for a normal batch. The default assistant is already the installation-verification agent. A campaign or a single call uses it when **Assistant** is left on the default.
 
-A supervisor can open it to read the script, or create another process when a different kind of call is needed. The fields are the name, the opening line, the purpose, the script, and the answers the agent must collect.
+A supervisor can open it to read the system prompt, or create another assistant when a different kind of call is needed. The fields are the name, the first message, the purpose, the system prompt, the voice, where to transfer the call, and the structured outputs the assistant must collect.

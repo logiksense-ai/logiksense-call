@@ -36,6 +36,7 @@ from app.core.errors import (
     ProviderNotConfiguredError,
     ValidationError,
 )
+from app.core import brand
 from app.core.http import public_ipv4_addresses
 from app.services.calls import callback_url
 from app.core.security import decrypt_secret, encrypt_secret
@@ -110,7 +111,7 @@ def require_registration(
     if registration is None:
         raise ValidationError(
             "Australian numbers must be registered to a service address and an "
-            "account holder before they can be bought. Add both under Settings "
+            "account holder before they can be bought. Add both under Org settings "
             "→ Carrier. The address is given to emergency services, so it must "
             "be the real place the service is used."
         )
@@ -129,12 +130,12 @@ def require_bridge_engine(db: Session, tenant_id: int, engine: Provider = BRIDGE
         voice = get_voice_provider(db, tenant_id, engine)
     except ProviderNotConfiguredError as exc:
         raise ProviderNotConfiguredError(
-            f"Numbers from this carrier are dialled through {engine.value}. Add "
-            f"your {engine.value} API key under Settings before buying one.",
+            f"Numbers from this carrier are dialled through the {brand.engine_name(engine)}. "
+            "Connect it under Org settings before buying one.",
             provider=engine.value,
         ) from exc
     if not hasattr(voice, "register_trunk"):
-        raise ValidationError(f"{engine.value} cannot dial out over a carrier's own SIP trunk.")
+        raise ValidationError(f"The {brand.engine_name(engine)} cannot dial out over a carrier's own SIP trunk.")
     return voice
 
 
@@ -156,7 +157,7 @@ async def ensure_trunk(
 
     carrier = get_number_provider(db, tenant_id, provider)
     if not hasattr(carrier, "create_trunk"):
-        raise ValidationError(f"{provider.value} does not supply SIP trunks.")
+        raise ValidationError(f"The {brand.network_name(provider)} does not supply SIP trunks.")
 
     # Generated, not asked for: nobody types this, and the carrier will never
     # show it again — this row is the only copy.
@@ -229,7 +230,7 @@ async def bridge_number(
     voice = get_voice_provider(db, number.tenant_id, engine)
     if not hasattr(voice, "register_trunk"):
         raise ValidationError(
-            f"{engine.value} cannot dial out over a carrier's own SIP trunk."
+            f"The {brand.engine_name(engine)} cannot dial out over a carrier's own SIP trunk."
         )
 
     if not trunk.voice_engine_credential_id:
@@ -318,14 +319,14 @@ async def enable_inbound(db: Session, *, number: PhoneNumber, engine: Provider =
     assistant_id = inbound_assistant_id(db, number, settings_row)
     if not assistant_id:
         raise ValidationError(
-            "Choose the call process this number answers with — on the number, or as "
-            "the default under Settings — and make sure it is synced to Vapi."
+            "Choose the assistant this number answers with — on the number, or as "
+            f"the default assistant under Org settings — and make sure it is on the {brand.engine_name(engine)}."
         )
 
     voice = get_voice_provider(db, number.tenant_id, engine)
     carrier = get_number_provider(db, number.tenant_id, number.provider)
     if not hasattr(carrier, "route_to_uri"):
-        raise ValidationError(f"{number.provider.value} cannot route a number to a voice engine.")
+        raise ValidationError(f"The {brand.network_name(number.provider)} cannot route a number to a voice engine.")
 
     await voice.enable_inbound(
         trunk.voice_engine_credential_id,
@@ -358,22 +359,22 @@ def inbound_assistant_id(
 ) -> Optional[str]:
     """The Vapi assistant that answers this number.
 
-    The number's own process, else the organisation's default process, else
-    an assistant entered by hand before processes existed.
+    The number's own assistant, else the organisation's default assistant,
+    else a Vapi assistant id entered by hand under Settings.
     """
-    from app.services import processes as process_service
+    from app.services import assistants as assistant_service
 
-    process = process_service.resolve(db, number.tenant_id, process_id=number.process_id)
-    if process is not None:
-        return process.vapi_assistant_id
+    assistant = assistant_service.resolve(db, number.tenant_id, assistant_id=number.assistant_id)
+    if assistant is not None:
+        return assistant.vapi_assistant_id
     return ((settings_row.vapi_assistant_id or "").strip() if settings_row else "") or None
 
 
 async def repoint_inbound_assistants(db: Session, *, tenant_id: int) -> int:
-    """Point every AI-answered bridged number at its current assistant.
+    """Point every AI-answered bridged number at its current Vapi assistant.
 
-    Run when the assistant behind a process changes or the default process
-    does. A number that cannot be repointed is logged and left; one failure
+    Run when the Vapi assistant behind an assistant changes or the default
+    assistant does. A number that cannot be repointed is logged and left; one failure
     must not stop the rest.
     """
     from app.models.enums import NumberInboundPolicy

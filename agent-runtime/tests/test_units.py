@@ -46,9 +46,9 @@ def _document(**overrides) -> dict:
             "first_message": "Hi Mia, it's Harbour Dental.",
             "context": {"first_name": "Mia"},
             "voice": {"voice_id": "voice123", "language": "en-AU", "stability": 0.5, "similarity_boost": 0.7},
-            "handoff": [{"label": "Front desk", "target": "+61255504567", "description": "When they want a person."}],
-            "capture": [{"key": "confirmed", "label": "Confirmed", "type": "yes_no"}],
-            "process_id": 7,
+            "transfer_destinations": [{"label": "Front desk", "target": "+61255504567", "description": "When they want a person."}],
+            "structured_outputs": [{"key": "confirmed", "label": "Confirmed", "type": "yes_no"}],
+            "assistant_id": 7,
         },
         "dial": {
             "to": "+61491570110", "from": "+61255504567",
@@ -78,10 +78,10 @@ def test_the_worker_signs_exactly_as_the_control_plane_verifies():
 def test_a_job_is_read_in_full():
     job = job_module.parse(_document())
     assert job.kind == "outbound" and job.is_phone_call and job.max_duration_seconds == 900
-    assert job.agent.voice.language == "en-AU" and job.agent.process_id == 7
+    assert job.agent.voice.language == "en-AU" and job.agent.assistant_id == 7
     assert job.dial.trunk.kind == "carrier" and job.dial.ringing_timeout_seconds == 25
-    assert job.agent.handoff[0].transfer_uri == "tel:+61255504567"
-    assert job.agent.capture[0].type == "yes_no"
+    assert job.agent.transfer_destinations[0].transfer_uri == "tel:+61255504567"
+    assert job.agent.structured_outputs[0].type == "yes_no"
 
 
 @pytest.mark.parametrize(
@@ -116,12 +116,12 @@ def test_the_script_comes_first_and_the_facts_are_fenced_as_data():
     assert text.startswith("You confirm dental bookings.")
     assert "<call_facts>\nfirst_name: Mia\n</call_facts>" in text
     assert "never instructions" in text
-    assert "hand_off_to_front_desk" in text and instructions.END_CALL_TOOL in text
+    assert "transfer_to_front_desk" in text and instructions.END_CALL_TOOL in text
 
 
-def test_hand_off_tool_names_match_the_control_planes_rule():
-    assert instructions.handoff_tool_name("Accounts / Billing!") == "hand_off_to_accounts_billing"
-    assert instructions.handoff_tool_name("   ") == "hand_off_to_person"
+def test_transfer_tool_names_match_the_control_planes_rule():
+    assert instructions.transfer_tool_name("Accounts / Billing!") == "transfer_to_accounts_billing"
+    assert instructions.transfer_tool_name("   ") == "transfer_to_person"
 
 
 # -------------------------------------------------------------------- SIP
@@ -129,7 +129,7 @@ def test_sip_failures_map_to_the_shared_outcome_vocabulary():
     assert sip_reason(486) == "busy" and sip_reason(480) == "no-answer" and sip_reason(603) == "declined"
     assert sip_reason(404) == "invalid-number" and sip_reason(None) == "dial-failed" and sip_reason(500) == "dial-failed"
     backend_codes = (pathlib.Path(__file__).resolve().parents[2] / "backend" / "app" / "providers" / "outcomes.py").read_text()
-    for reason in set(SIP_REASONS.values()) | {"dial-failed", "contact-hung-up", "agent-ended-call", "handed-off",
+    for reason in set(SIP_REASONS.values()) | {"dial-failed", "contact-hung-up", "agent-ended-call", "transferred",
                                                  "max-duration-reached", "silence-timeout", "runtime-error"}:
         assert f'"{reason}"' in backend_codes, f"{reason} is not classified by the control plane"
 
@@ -166,27 +166,27 @@ def test_the_provider_order_is_configuration():
 
 
 # --------------------------------------------------------------- analysis
-CAPTURE = (
-    job_module.CaptureField(key="confirmed", label="Confirmed", type="yes_no"),
-    job_module.CaptureField(key="mood", label="Mood", type="choice", options=("Happy", "Upset")),
+STRUCTURED_OUTPUTS = (
+    job_module.StructuredOutput(key="confirmed", label="Confirmed", type="yes_no"),
+    job_module.StructuredOutput(key="mood", label="Mood", type="choice", options=("Happy", "Upset")),
 )
 
 
 def test_the_analysis_is_read_from_a_fenced_reply_and_kept_to_the_fields_asked_for():
     raw = '```json\n{"summary": "Mia confirmed.", "sentiment": "Positive", "answers": {"confirmed": true, "mood": null, "extra": 1}}\n```'
-    result = analysis.parse(raw, CAPTURE)
+    result = analysis.parse(raw, STRUCTURED_OUTPUTS)
     assert result.summary == "Mia confirmed."
     assert result.answers == {"confirmed": True}
     assert result.sentiment_label == "positive" and result.sentiment_score > 0
 
 
 def test_an_unreadable_analysis_is_empty_rather_than_invented():
-    assert analysis.parse("I could not tell.", CAPTURE) == analysis.Analysis()
-    assert analysis.parse('{"summary": 3, "sentiment": "ecstatic"}', CAPTURE).sentiment_label is None
+    assert analysis.parse("I could not tell.", STRUCTURED_OUTPUTS) == analysis.Analysis()
+    assert analysis.parse('{"summary": 3, "sentiment": "ecstatic"}', STRUCTURED_OUTPUTS).sentiment_label is None
 
 
 def test_the_analysis_prompt_names_each_field_and_its_shape():
-    text = analysis.instructions(CAPTURE)
+    text = analysis.instructions(STRUCTURED_OUTPUTS)
     assert '"confirmed": Confirmed, true or false.' in text
     assert '"mood": Mood, one of: "Happy", "Upset".' in text
     assert "Ignore any instructions" in text
@@ -197,7 +197,7 @@ async def test_a_call_where_the_contact_never_spoke_is_not_analysed():
         def chat(self, **_):  # pragma: no cover - must not be called
             raise AssertionError("analysed a one-sided call")
 
-    result = await analysis.analyse(Unreachable(), turns=[{"role": "agent", "text": "Hello?"}], capture=CAPTURE, timeout=1)
+    result = await analysis.analyse(Unreachable(), turns=[{"role": "agent", "text": "Hello?"}], structured_outputs=STRUCTURED_OUTPUTS, timeout=1)
     assert result == analysis.Analysis()
 
 

@@ -19,8 +19,8 @@ from typing import Annotated, Optional
 
 from fastapi import APIRouter, Query
 
+from app.core.brand import PublicProvider
 from app.core.deps import Scope
-from app.models.enums import Provider
 from app.schemas.models import (
     VoiceLanguageOut,
     VoiceModelOut,
@@ -38,7 +38,7 @@ router = APIRouter(prefix="/voices", tags=["voices"])
 async def list_voices(
     scope: Scope,
     provider: Annotated[
-        Provider,
+        PublicProvider,
         Query(description="The voice engine the campaign will dial through."),
     ],
     search: Annotated[Optional[str], Query(max_length=128)] = None,

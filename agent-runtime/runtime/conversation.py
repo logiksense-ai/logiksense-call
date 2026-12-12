@@ -145,14 +145,14 @@ class Conversation:
             await conversation.hang_up("agent-ended-call")
 
         tools: list = [end_call]
-        for destination in self.job.agent.handoff:
-            tools.append(self._handoff_tool(destination))
+        for destination in self.job.agent.transfer_destinations:
+            tools.append(self._transfer_tool(destination))
         return tools
 
-    def _handoff_tool(self, destination: Destination):
+    def _transfer_tool(self, destination: Destination):
         conversation = self
 
-        async def hand_off(raw_arguments: dict[str, Any], context: RunContext) -> Optional[str]:
+        async def transfer(raw_arguments: dict[str, Any], context: RunContext) -> Optional[str]:
             if not conversation.job.is_phone_call or not conversation.contact_identity:
                 return (
                     "This is a test conversation, so nobody is actually connected. Tell the person "
@@ -165,22 +165,26 @@ class Conversation:
                     conversation.contact_identity, destination.transfer_uri
                 )
             except Exception as exc:
-                logger.warning("handoff_failed reference=%s error=%s", conversation.job.reference, exc)
+                logger.warning("transfer_failed reference=%s error=%s", conversation.job.reference, exc)
                 return (
                     f"The transfer to {destination.label} did not go through. Apologise, offer to take "
                     "a message instead, and carry on."
                 )
-            conversation.reason = "handed-off"
+            conversation.reason = "transferred"
             await conversation.control.report(
                 conversation.job.reference,
-                {"type": "handoff", "at": _now(), "handoff": {"label": destination.label, "target": destination.target}},
+                {
+                    "type": "transfer",
+                    "at": _now(),
+                    "transfer": {"label": destination.label, "target": destination.target},
+                },
             )
             return None
 
         return function_tool(
-            hand_off,
+            transfer,
             raw_schema={
-                "name": instructions.handoff_tool_name(destination.label),
+                "name": instructions.transfer_tool_name(destination.label),
                 "description": (destination.description or f"Put the caller through to {destination.label}.")[:500],
                 "parameters": {"type": "object", "properties": {}},
             },
@@ -359,7 +363,10 @@ class Conversation:
                 logger.exception("usage_unreadable reference=%s", self.job.reference)
         ended_at = _now()
         result = await analysis.analyse(
-            self.model, turns=turns, capture=self.job.agent.capture, timeout=self.settings.analysis_timeout_seconds
+            self.model,
+            turns=turns,
+            structured_outputs=self.job.agent.structured_outputs,
+            timeout=self.settings.analysis_timeout_seconds,
         ) if self.model is not None else analysis.Analysis()
 
         answered = self.answered_at is not None

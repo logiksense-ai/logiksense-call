@@ -24,6 +24,7 @@ from typing import Optional
 
 from sqlalchemy.orm import Session
 
+from app.core import brand
 from app.core.config import settings
 from app.core.errors import ProviderNotConfiguredError
 from app.core.security import decrypt_secret
@@ -77,7 +78,7 @@ def platform_credentials(provider: Provider) -> ProviderCredentials:
     if provider is Provider.TELNYX:
         return ProviderCredentials(api_key=settings.telnyx_api_key.get_secret_value())
     raise ProviderNotConfiguredError(
-        f"{provider.value} has no platform credentials.", provider=provider.value
+        f"The {brand.name(provider)} is not available on this platform.", provider=provider.value
     )
 
 
@@ -111,7 +112,7 @@ def get_voice_provider(db: Session, tenant_id: int, provider: Provider) -> Voice
     if provider is Provider.SIGNALWIRE:
         return SignalWireProvider(platform_credentials(Provider.SIGNALWIRE))
     raise ProviderNotConfiguredError(
-        f"{provider.value} cannot place AI calls. Choose a voice engine that can.",
+        f"The {brand.name(provider)} cannot place AI calls. Choose a voice engine that can.",
         provider=provider.value,
     )
 
@@ -126,7 +127,7 @@ def voice_engine_supports_custom_voices(provider: Provider) -> bool:
     engine = VOICE_ENGINES.get(provider)
     if engine is None:
         raise ProviderNotConfiguredError(
-            f"{provider.value} cannot place AI calls.", provider=provider.value
+            f"The {brand.name(provider)} cannot place AI calls.", provider=provider.value
         )
     return bool(engine.supports_custom_voices)
 
@@ -138,7 +139,7 @@ def get_number_provider(
     engine = NUMBER_ENGINES.get(provider)
     if engine is None:
         raise ProviderNotConfiguredError(
-            f"{provider.value} does not supply phone numbers.", provider=provider.value
+            f"The {brand.name(provider)} does not supply phone numbers.", provider=provider.value
         )
     return engine(tenant_credentials(db, tenant_id, provider))
 
@@ -148,7 +149,7 @@ def number_engine(provider: Provider) -> type:
     engine = NUMBER_ENGINES.get(provider)
     if engine is None:
         raise ProviderNotConfiguredError(
-            f"{provider.value} does not supply phone numbers.", provider=provider.value
+            f"The {brand.name(provider)} does not supply phone numbers.", provider=provider.value
         )
     return engine
 
@@ -198,8 +199,8 @@ def configured_voice_providers(db: Session, tenant_id: int) -> list[Provider]:
 def strictest_voice_engine(db: Session, tenant_id: int, fallback: Optional[Provider] = None) -> Provider:
     """The engine a definition shared across engines must satisfy.
 
-    The organisation default and every call process can run on any engine the
-    organisation dials with, so a voice or hand-off in them is checked against
+    The organisation default and every assistant can run on any engine the
+    organisation dials with, so a voice or transfer in them is checked against
     the least capable one; otherwise switching engines would silently inherit
     something the new engine cannot do.
     """
@@ -208,6 +209,6 @@ def strictest_voice_engine(db: Session, tenant_id: int, fallback: Optional[Provi
         engines,
         key=lambda engine: (
             bool(VOICE_ENGINES[engine].supports_custom_voices),
-            bool(VOICE_ENGINES[engine].supports_warm_handoff),
+            bool(VOICE_ENGINES[engine].supports_warm_transfer),
         ),
     )

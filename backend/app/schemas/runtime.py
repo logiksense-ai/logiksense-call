@@ -27,7 +27,7 @@ class Sentiment(BaseModel):
     score: Optional[Annotated[float, Field(ge=-1, le=1)]] = None
 
 
-class Handoff(BaseModel):
+class Transfer(BaseModel):
     label: Annotated[str, Field(max_length=120)]
     target: Annotated[str, Field(max_length=255)]
 
@@ -37,7 +37,7 @@ class RuntimeEventIn(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
-    type: Literal["ringing", "answered", "handoff", "ended", "failed"]
+    type: Literal["ringing", "answered", "transfer", "ended", "failed"]
     at: Optional[datetime] = None
     answered: Optional[bool] = None
     answered_at: Optional[datetime] = None
@@ -48,7 +48,7 @@ class RuntimeEventIn(BaseModel):
     summary: Optional[Annotated[str, Field(max_length=4000)]] = None
     answers: Optional[dict[str, Any]] = None
     sentiment: Optional[Sentiment] = None
-    handoff: Optional[Handoff] = None
+    transfer: Optional[Transfer] = None
     usage: Optional[Annotated[list[dict[str, Any]], Field(max_length=50)]] = None
     metrics: Optional[dict[str, Any]] = None
 

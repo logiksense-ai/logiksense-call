@@ -56,8 +56,8 @@ class RuntimeSession(TimestampMixin, Base):
     call_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("calls.id", ondelete="SET NULL"), nullable=True, index=True
     )
-    process_id: Mapped[Optional[int]] = mapped_column(
-        ForeignKey("call_processes.id", ondelete="SET NULL"), nullable=True
+    assistant_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("assistants.id", ondelete="SET NULL"), nullable=True
     )
     #: Who started a test session. Null for calls, which have their own record
     #: of who initiated them.

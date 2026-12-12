@@ -19,6 +19,7 @@ from urllib.parse import urlparse
 
 import httpx
 
+from app.core import brand
 from app.core.errors import ProviderError, ProviderNotConfiguredError
 from app.core.phone import normalise_phone
 from app.models.enums import Attestation, CallStatus, Provider
@@ -38,6 +39,10 @@ logger = logging.getLogger(__name__)
 
 LAML_VERSION = "2010-04-01"
 PROVIDER_LABEL = "SignalWire"
+#: What customers call this engine; its own name never reaches them.
+ENGINE = brand.engine_name(Provider.SIGNALWIRE)
+#: The platform holds these credentials, so a customer can only wait or ask.
+_UNAVAILABLE = f"The {ENGINE} is unavailable right now. Try again in a few minutes, and contact support if it continues."
 
 _STATUS = {
     "queued": CallStatus.QUEUED,
@@ -89,7 +94,7 @@ class SignalWireProvider:
     supports_custom_voices = False
     #: The inline transfer SignalWire's agent performs is a plain connect: it
     #: cannot brief the person first. Warm destinations are refused at save.
-    supports_warm_handoff = False
+    supports_warm_transfer = False
 
     def __init__(self, credentials: ProviderCredentials, *, timeout: float = 30.0):
         host = normalise_space_host(credentials.space_url or "")
@@ -103,11 +108,8 @@ class SignalWireProvider:
             if not value
         ]
         if missing:
-            raise ProviderNotConfiguredError(
-                "SignalWire is not configured on this server. An administrator "
-                f"must set {', '.join(missing)}.",
-                provider=PROVIDER_LABEL,
-            )
+            logger.error("signalwire_not_configured missing=%s", ",".join(missing))
+            raise ProviderNotConfiguredError(_UNAVAILABLE, provider=PROVIDER_LABEL)
         self._host = host
         self._project_id = credentials.project_id or ""
         self._token = credentials.api_key or ""
@@ -137,9 +139,10 @@ class SignalWireProvider:
             ) from exc
 
         if response.status_code in (401, 403):
+            # The upstream body is logged with the provider and a reference, so
+            # an operator can tell a bad Space URL from a missing token scope.
             raise ProviderError(
-                "SignalWire rejected the platform credentials. An administrator "
-                "must check the Space URL, Project ID and API token scopes.",
+                _UNAVAILABLE,
                 provider=PROVIDER_LABEL,
                 upstream=response.text[:500],
             )
@@ -160,12 +163,12 @@ class SignalWireProvider:
     async def place_call(self, request: OutboundCallRequest) -> PlacedCall:
         if not request.from_number:
             raise ProviderNotConfiguredError(
-                "No SignalWire caller ID is assigned for outbound calls.",
+                f"No caller ID is assigned for {ENGINE} outbound calls.",
                 provider=PROVIDER_LABEL,
             )
         if not request.agent.prompt:
             raise ProviderNotConfiguredError(
-                "This campaign has no agent prompt configured.",
+                "This campaign has no system prompt configured.",
                 provider=PROVIDER_LABEL,
             )
 
@@ -194,9 +197,9 @@ class SignalWireProvider:
                 post_prompt_url=request.report_callback_url,
                 context=context,
                 voice=request.agent.voice,
-                handoff=request.agent.handoff,
+                transfer=request.agent.transfer,
                 first_message=request.agent.first_message,
-                capture=request.agent.capture,
+                structured_outputs=request.agent.structured_outputs,
             ),
         }
 
@@ -209,7 +212,7 @@ class SignalWireProvider:
         call_id = (payload or {}).get("id")
         if not call_id:
             raise ProviderError(
-                "SignalWire accepted the request but returned no call id.",
+                f"The {ENGINE} accepted the request but returned no call id.",
                 provider=PROVIDER_LABEL,
                 upstream=str(payload)[:500],
             )
@@ -476,9 +479,8 @@ def _readable_error(response: httpx.Response) -> str:
         code = (first.get("code") or "").strip() if isinstance(first, dict) else ""
         if code == "not_routable":
             return (
-                "SignalWire cannot route to this destination from this Space. "
-                "Enable geographic permissions for the destination country, or "
-                "on a trial Space call only verified numbers."
+                f"The {ENGINE} cannot call this destination. Calls to that country "
+                "may not be enabled yet; contact support to have them enabled."
             )
         message = (
             (first.get("message") if isinstance(first, dict) else None)
@@ -486,12 +488,12 @@ def _readable_error(response: httpx.Response) -> str:
             or body.get("detail")
         )
         if isinstance(message, str) and message.strip():
-            return f"SignalWire rejected the request: {message.strip()[:300]}"
-    return "SignalWire rejected the request."
+            return f"The {ENGINE} rejected the request: {message.strip()[:300]}"
+    return f"The {ENGINE} rejected the request."
 
 
 def _post_prompt_answers(post: Mapping[str, Any]) -> Optional[dict]:
-    """The JSON object a capturing post-prompt returned, or None.
+    """The JSON object a structured-output post-prompt returned, or None.
 
     SignalWire delivers it ``parsed`` (an object, or a list holding one), or
     only as ``raw`` text — sometimes fenced as a code block — so all three are

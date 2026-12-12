@@ -16,7 +16,7 @@ outbound dial ┘   (media)   (agent-runtime) └─ TTS  (ElevenLabs → Cartes
 
 - **Backend** (`app/providers/platform.py`) is one more `VoiceProvider`. Campaigns, single calls, reconciliation and billing reach it through the registry like any other engine.
 - **Each conversation is a `runtime_sessions` row.** The row is written *before* the worker is dispatched, so the worker's first fetch can't race the database. Carrier secrets are never stored in it; they're decrypted only into the worker's response.
-- **Workers** (`agent-runtime/`) hold no state. Each one fetches its job and reports `ringing` → `answered` → `ended` (with transcript, summary, captured answers, sentiment, per-model usage and latency p50/p95). Those reports go through the same `apply_snapshot` path as every engine, so a call settles exactly once.
+- **Workers** (`agent-runtime/`) hold no state. Each one fetches its job and reports `ringing` → `answered` → `ended` (with transcript, summary, structured output answers, sentiment, per-model usage and latency p50/p95). Those reports go through the same `apply_snapshot` path as every engine, so a call settles exactly once.
 - **Every worker request is signed** with HMAC-SHA256 over timestamp, method, path and body (5-minute window).
 - **Provider failover.** Each stage (STT, LLM, TTS) is a chain that follows the configured order. A provider with no key is skipped, and the SDK's fallback adapter switches providers mid-call when one fails.
 - **Failure handling:**
@@ -29,7 +29,7 @@ outbound dial ┘   (media)   (agent-runtime) └─ TTS  (ElevenLabs → Cartes
 1. In the root `.env`, set `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` and `RUNTIME_SHARED_SECRET` (see `.env.example`).
 2. `docker compose up -d livekit livekit-sip agent` (or the whole stack).
 3. In `agent-runtime/.env`, set at least one key per stage: STT, LLM, TTS.
-4. Open **Call processes → Test** in the portal and talk to the agent.
+4. Open **Assistants → Talk to assistant** in the portal and talk to the agent.
 
 Running the worker outside Docker:
 
@@ -72,7 +72,7 @@ Recording stays off until all four storage values are set.
 
 ## Not built yet (next phases)
 
-- Warm hand-off: transfer is cold (SIP REFER) today. Warm destinations are refused at save time rather than silently downgraded.
+- Warm transfer: transfer is cold (SIP REFER) today. Warm destinations are refused at save time rather than silently downgraded.
 - Voicemail detection.
 - Speech catalogue under platform accounts (Standard/Pro/Ultra tiers), replacing per-tenant ElevenLabs keys.
 - Removing provider names from customer-facing copy.

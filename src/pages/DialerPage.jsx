@@ -24,7 +24,7 @@ import {
 import { useDebounced, useMutation, useQuery } from '../hooks/useApi';
 import { useAuth } from '../auth/AuthProvider';
 import TransferDialog from '../components/calls/TransferDialog';
-import ProcessSelect from '../components/processes/ProcessSelect';
+import AssistantSelect from '../components/assistants/AssistantSelect';
 import {
   Badge,
   Button,
@@ -39,7 +39,7 @@ import {
   Select,
   Spinner,
 } from '../components/ui';
-import { USER_DEVICE_LABELS, formatDuration, formatPhone, labelFor } from '../lib/format';
+import { NETWORK, NETWORK_LABELS, USER_DEVICE_LABELS, formatDuration, formatPhone, labelFor } from '../lib/format';
 import { isModuleEnabled, placeCallLabel } from '../lib/productSurface';
 
 /**
@@ -52,7 +52,7 @@ import { isModuleEnabled, placeCallLabel } from '../lib/productSurface';
  *     your desk phone, or this browser), you accept, and the customer is then
  *     rung from the business number. Both legs sit in a recorded bridge, so
  *     hold, transfer and supervision work, and the call is in history.
- *   - **Send the AI agent** — the platform places the call and the agent speaks.
+ *   - **Send the AI assistant** — the platform places the call and the assistant speaks.
  *
  * What used to be here: a browser-only call that the platform never recorded,
  * never wrote to history, and could not hold or transfer, because it went
@@ -94,8 +94,8 @@ export default function DialerPage() {
         title={placeCallLabel()}
         description={
           humanCalling
-            ? 'Place a single call — yourself, or with your AI agent.'
-            : 'Place a single call. Your AI agent speaks.'
+            ? 'Place a single call — yourself, or with your AI assistant.'
+            : 'Place a single call. Your AI assistant speaks.'
         }
       />
 
@@ -107,7 +107,7 @@ export default function DialerPage() {
                 variant={mode === 'agent' ? 'primary' : 'outline'}
                 onClick={() => setMode('agent')}
               >
-                <Bot className="h-4 w-4" aria-hidden /> AI agent
+                <Bot className="h-4 w-4" aria-hidden /> AI assistant
               </Button>
               <Button
                 variant={mode === 'me' ? 'primary' : 'outline'}
@@ -245,15 +245,15 @@ function Keypad({ value, onChange }) {
 // =========================================================== AI agent call
 function AgentCallPanel({ destination, contactId, onPlaced }) {
   const [names, setNames] = useState({ first_name: '', last_name: '' });
-  const [processId, setProcessId] = useState(null);
+  const [assistantId, setAssistantId] = useState(null);
 
   const dial = useMutation(
     () =>
       callsApi.dial({
         phone: destination,
-        // A picked contact gives the agent everything known about them.
+        // A picked contact gives the assistant everything known about them.
         contact_id: contactId || undefined,
-        process_id: processId ?? undefined,
+        assistant_id: assistantId ?? undefined,
         first_name: contactId ? undefined : names.first_name || undefined,
         last_name: contactId ? undefined : names.last_name || undefined,
       }),
@@ -263,8 +263,8 @@ function AgentCallPanel({ destination, contactId, onPlaced }) {
   return (
     <Card>
       <CardHeader
-        title="Send the AI agent"
-        description="The platform places the call and your configured agent speaks. You are not connected."
+        title="Send the AI assistant"
+        description="The platform places the call and your assistant speaks. You are not connected."
       />
       <div className="space-y-4 p-4 sm:p-5">
         <ErrorState error={dial.error} />
@@ -275,13 +275,13 @@ function AgentCallPanel({ destination, contactId, onPlaced }) {
           </Callout>
         )}
 
-        <Field label="Call process" hint="What the agent says and what it must find out.">
-          <ProcessSelect value={processId} emptyLabel="Use the default process" onChange={setProcessId} />
+        <Field label="Assistant" hint="The assistant that runs this call.">
+          <AssistantSelect value={assistantId} emptyLabel="Use the default assistant" onChange={setAssistantId} />
         </Field>
 
         {!contactId && (
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="First name" hint="Passed to the agent as a variable.">
+          <Field label="First name" hint="Passed to the assistant as a variable.">
             <Input
               value={names.first_name}
               onChange={(event) => setNames({ ...names, first_name: event.target.value })}
@@ -303,7 +303,7 @@ function AgentCallPanel({ destination, contactId, onPlaced }) {
           onClick={() => dial.mutate().catch(() => {})}
         >
           <Bot className="h-4 w-4" aria-hidden />
-          Send the agent to {destination ? formatPhone(destination) : 'this number'}
+          Send the assistant to {destination ? formatPhone(destination) : 'this number'}
         </Button>
 
         <p className="text-xs text-muted-foreground">
@@ -345,12 +345,12 @@ function HumanCallPanel({ destination, contactId, callerIds, callerIdsError }) {
     { value: 'browser', label: 'This browser (headset)', available: true },
     {
       value: 'phone',
-      label: user?.phone_e164 ? `My mobile (${formatPhone(user.phone_e164)})` : 'My mobile — set up in Settings',
+      label: user?.phone_e164 ? `My mobile (${formatPhone(user.phone_e164)})` : 'My mobile — set up in Org settings',
       available: Boolean(user?.phone_e164),
     },
     {
       value: 'sip',
-      label: user?.sip_uri ? `My desk phone (${user.sip_uri})` : 'My desk phone — set up in Settings',
+      label: user?.sip_uri ? `My desk phone (${user.sip_uri})` : 'My desk phone — set up in Org settings',
       available: Boolean(user?.sip_uri),
     },
   ];
@@ -433,7 +433,7 @@ function HumanCallPanel({ destination, contactId, callerIds, callerIdsError }) {
 
         <Field
           label="Talk through"
-          hint="Where the call comes to you: this browser needs nothing set up. A mobile or desk phone can be added under Settings."
+          hint="Where the call comes to you: this browser needs nothing set up. A mobile or desk phone can be added under Org settings."
         >
           <Select
             value={device}
@@ -451,8 +451,8 @@ function HumanCallPanel({ destination, contactId, callerIds, callerIdsError }) {
 
         {callerIds.length === 0 ? (
           <Inset className="text-muted-foreground">
-            You have no number to call from. Ask an administrator to assign you a Twilio number
-            under Phone numbers.
+            You have no number to call from. Ask an administrator to assign you an{' '}
+            {NETWORK_LABELS[NETWORK.INTERNATIONAL]} number under Phone numbers.
           </Inset>
         ) : (
           <Field
@@ -603,9 +603,9 @@ function BrowserSoftphone({ active }) {
           // The carrier's own code and sentence, so a bad token or a blocked
           // microphone is named rather than shown as a bare "Unavailable".
           setError({
-            message: `The softphone could not start${fault?.code ? ` (Twilio ${fault.code})` : ''}: ${
+            message: `The softphone could not start${fault?.code ? ` (code ${fault.code})` : ''}: ${
               fault?.message || 'no reason was given.'
-            } An administrator should check the Twilio Voice SDK credentials on the server.`,
+            } An administrator should check the softphone credentials on the server.`,
           });
         });
         device.on('tokenWillExpire', async () => {

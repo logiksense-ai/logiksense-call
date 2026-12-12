@@ -11,8 +11,8 @@ import { useMutation, usePagination, useQuery } from '../hooks/useApi';
 import { useAuth } from '../auth/AuthProvider';
 import CarrierRegistration from '../components/carrier/CarrierRegistration';
 import VoicePicker from '../components/voice/VoicePicker';
-import HandoffEditor, { handoffComplete, handoffPayload } from '../components/handoff/HandoffEditor';
-import ProcessSelect from '../components/processes/ProcessSelect';
+import TransferEditor, { transferComplete, transferPayload } from '../components/transfer/TransferEditor';
+import AssistantSelect from '../components/assistants/AssistantSelect';
 import { strictestEngine } from '../lib/engines';
 import { WebhookDeliveries, WebhookEventPicker } from '../components/settings/WebhooksPanel';
 import {
@@ -37,6 +37,9 @@ import {
   Toggle,
 } from '../components/ui';
 import {
+  ENGINE,
+  ENGINE_LABELS,
+  NETWORK,
   ROLE_LABELS,
   USER_DEVICE_LABELS,
   formatDateTime,
@@ -78,10 +81,10 @@ export default function SettingsPage() {
         auto_rotation_enabled: query.data.auto_rotation_enabled,
         min_health_threshold: query.data.min_health_threshold,
         voice_settings: query.data.voice_settings || null,
-        handoff_settings: query.data.handoff_settings || null,
+        transfer_settings: query.data.transfer_settings || null,
         webhook_events: query.data.webhook_events ?? null,
         low_balance_threshold: query.data.low_balance_threshold ?? '0',
-        default_process_id: query.data.default_process_id ?? null,
+        default_assistant_id: query.data.default_assistant_id ?? null,
         record_calls: query.data.record_calls ?? true,
         recording_disclosure: query.data.recording_disclosure ?? '',
         recording_retention_days: query.data.recording_retention_days ?? null,
@@ -101,7 +104,7 @@ export default function SettingsPage() {
       settingsApi.update({
         ...form,
         ...secrets,
-        handoff_settings: handoffPayload(form.handoff_settings),
+        transfer_settings: transferPayload(form.transfer_settings),
         // Not chosen is not a choice: an empty engine would be refused.
         voice_ai_provider: form.voice_ai_provider || undefined,
         // The standard wording is stored as "standard", so it follows the
@@ -130,7 +133,7 @@ export default function SettingsPage() {
   return (
     <>
       <PageHeader
-        title="Settings"
+        title="Org settings"
         description="Integrations and calling policy for your organisation."
         actions={
           canEdit && (
@@ -149,11 +152,11 @@ export default function SettingsPage() {
       )}
 
       {!data.webhooks_reachable && (
-        <Callout tone="warning" title="Provider callbacks cannot reach this server">
+        <Callout tone="warning" title="Call events cannot reach this server">
           Call outcomes, transcripts and recordings will not arrive on their own, and inbound
           calls will not be answered. An administrator needs to set the server&rsquo;s public
-          HTTPS address. Until then, use &ldquo;Refresh from provider&rdquo; on a call to pull
-          its result.
+          HTTPS address. Until then, use &ldquo;Refresh call&rdquo; on a call to pull its
+          result.
         </Callout>
       )}
 
@@ -172,49 +175,49 @@ export default function SettingsPage() {
 
         <Card id="voice-agent">
           <CardHeader
-            title="Voice agent"
-            description="Which provider runs your calls, and what the agent says."
+            title="Assistant defaults"
+            description="Which engine runs your calls, and what the assistant says."
           />
           <div className="space-y-4 p-4 sm:p-5">
-            <Field label="Voice provider">
+            <Field label="Voice engine">
               <Select
                 disabled={!canEdit}
                 value={form.voice_ai_provider}
                 onChange={(event) => setForm({ ...form, voice_ai_provider: event.target.value })}
               >
-                <option value="">Choose a provider</option>
+                <option value="">Choose an engine</option>
                 {data.available_voice_providers.map((provider) => (
                   <option key={provider} value={provider}>
-                    {provider}
+                    {labelFor(ENGINE_LABELS, provider)}
                   </option>
                 ))}
                 {/* Listed even when unconfigured, so selecting it and pasting a
                     key in the same save works. */}
-                {!data.available_voice_providers.includes('vapi') && (
-                  <option value="vapi">vapi (needs an API key below)</option>
+                {!data.available_voice_providers.includes(ENGINE.STUDIO) && (
+                  <option value={ENGINE.STUDIO}>{ENGINE_LABELS[ENGINE.STUDIO]} (needs an API key below)</option>
                 )}
               </Select>
             </Field>
 
             <Field
-              label="Default call process"
-              hint="Used by single AI calls, inbound numbers and campaigns that do not choose their own. Create and edit processes under Call processes."
+              label="Default assistant"
+              hint="Used by single AI calls, inbound numbers and campaigns that do not choose their own. Create and edit them under Assistants."
             >
-              <ProcessSelect
-                value={form.default_process_id}
+              <AssistantSelect
+                value={form.default_assistant_id}
                 disabled={!canEdit}
                 emptyLabel="None"
-                ariaLabel="Default call process"
-                onChange={(default_process_id) => setForm({ ...form, default_process_id })}
+                ariaLabel="Default assistant"
+                onChange={(default_assistant_id) => setForm({ ...form, default_assistant_id })}
               />
             </Field>
 
-            {/* Instructions entered before call processes existed. Kept working
-                for an organisation that has not moved to processes yet. */}
-            {!form.default_process_id && form.ai_agent_prompt && (
+            {/* Instructions entered before assistants existed. Kept working
+                for an organisation that has not moved to assistants yet. */}
+            {!form.default_assistant_id && form.ai_agent_prompt && (
               <Field
-                label="Agent instructions (before call processes)"
-                hint="Used only while no default call process is chosen. Move them into a call process to manage everything in one place."
+                label="Instructions (set up before assistants)"
+                hint="Used only while no default assistant is chosen. Move them into an assistant to manage everything in one place."
               >
                 <Textarea
                   disabled={!canEdit}
@@ -233,8 +236,8 @@ export default function SettingsPage() {
             />
 
             <div className="grid gap-4 sm:grid-cols-2">
-              {!form.default_process_id && form.vapi_assistant_id && (
-                <Field label="Vapi assistant ID (before call processes)" hint="Used only while no default call process is chosen.">
+              {!form.default_assistant_id && form.vapi_assistant_id && (
+                <Field label="Vapi assistant ID (set up before assistants)" hint="Used only while no default assistant is chosen.">
                   <Input
                     disabled={!canEdit}
                     value={form.vapi_assistant_id}
@@ -282,7 +285,7 @@ export default function SettingsPage() {
             </p>
 
             {data.crazytel_api_key_masked ? (
-              <CarrierRegistration provider="crazytel" disabled={!canEdit} />
+              <CarrierRegistration provider={NETWORK.AUSTRALIAN} disabled={!canEdit} />
             ) : (
               <p className="text-sm text-muted-foreground">
                 Add a Crazytel API key above to register a service address and buy
@@ -295,7 +298,7 @@ export default function SettingsPage() {
         <Card id="voice">
           <CardHeader
             title="Voice"
-            description="How your agents sound, unless a campaign chooses otherwise."
+            description="How your assistants sound, unless a campaign chooses otherwise."
           />
           <div className="space-y-4 p-4 sm:p-5">
             <SecretField
@@ -332,20 +335,20 @@ export default function SettingsPage() {
           </div>
         </Card>
 
-        <Card id="handoff">
+        <Card id="transfer">
           <CardHeader
-            title="Hand off to a person"
-            description="Where your agents may transfer a call, unless a campaign chooses otherwise."
+            title="Transfer call"
+            description="Where your assistants may transfer a call, unless a campaign chooses otherwise."
           />
           <div className="space-y-4 p-4 sm:p-5">
-            <HandoffEditor
+            <TransferEditor
               provider={strictest?.provider || form.voice_ai_provider}
-              supportsWarm={strictest ? strictest.supports_warm_handoff : true}
-              value={form.handoff_settings}
+              supportsWarm={strictest ? strictest.supports_warm_transfer : true}
+              value={form.transfer_settings}
               disabled={!canEdit}
-              onChange={(handoff) => setForm({ ...form, handoff_settings: handoff })}
+              onChange={(transfer) => setForm({ ...form, transfer_settings: transfer })}
             />
-            {form.handoff_settings && !handoffComplete(form.handoff_settings) && (
+            {form.transfer_settings && !transferComplete(form.transfer_settings) && (
               <p className="text-xs text-muted-foreground">
                 Each destination needs a name, an address and a description of when to use it.
               </p>
@@ -388,7 +391,7 @@ export default function SettingsPage() {
           <Card id="recording">
             <CardHeader
               title="Call recording"
-              description="Calls answered by your agents are recorded in two channels — agent and caller — and kept with the call."
+              description="Calls answered by your assistants are recorded in two channels — assistant and caller — and kept with the call."
             />
             <div className="space-y-4 p-4 sm:p-5">
               <Toggle
@@ -396,10 +399,10 @@ export default function SettingsPage() {
                 checked={form.record_calls}
                 onChange={(value) => setForm({ ...form, record_calls: value })}
                 label="Record calls"
-                description="Browser tests are never recorded."
+                description="Talking to an assistant in the browser is never recorded."
               />
               <Field
-                label="Recording announcement"
+                label="Recording consent message"
                 hint="Said once, straight after the greeting. Leave it empty to say nothing — check that suits the law where you call."
               >
                 <Textarea
@@ -601,10 +604,10 @@ export default function SettingsPage() {
  */
 const SETTINGS_SECTIONS = [
   { id: 'my-device', label: 'My device', module: 'human_calling' },
-  { id: 'voice-agent', label: 'Voice agent' },
+  { id: 'voice-agent', label: 'Assistant defaults' },
   { id: 'carrier', label: 'Carrier' },
   { id: 'voice', label: 'Voice' },
-  { id: 'handoff', label: 'Hand-off' },
+  { id: 'transfer', label: 'Transfer call' },
   { id: 'reputation', label: 'Caller-ID reputation' },
   { id: 'recording', label: 'Call recording' },
   { id: 'inbox', label: 'Shared inbox', module: 'inbox' },
@@ -720,11 +723,11 @@ export function TeamPage() {
   return (
     <>
       <PageHeader
-        title="Team"
+        title="Members"
         description="Who can sign in, and what they are allowed to do."
         actions={
           <Button onClick={() => setInviteOpen(true)}>
-            <UserPlus className="h-4 w-4" aria-hidden /> Add someone
+            <UserPlus className="h-4 w-4" aria-hidden /> Invite member
           </Button>
         }
       />
@@ -733,7 +736,7 @@ export function TeamPage() {
 
       <Card>
         {query.isInitialLoad ? (
-          <Spinner label="Loading team" />
+          <Spinner label="Loading members" />
         ) : (
           <DataTable
             columns={[
@@ -791,7 +794,7 @@ export function TeamPage() {
               },
             ]}
             rows={query.data || []}
-            emptyState={<EmptyState title="No team members yet" />}
+            emptyState={<EmptyState title="No members yet" />}
           />
         )}
       </Card>
@@ -822,7 +825,7 @@ function InviteDialog({ open, onClose, onInvited }) {
         reset();
         onClose();
       }}
-      title="Add someone to your organisation"
+      title="Invite member"
       description="They will be able to sign in with the password you set here."
       footer={
         <>
@@ -830,7 +833,7 @@ function InviteDialog({ open, onClose, onInvited }) {
             Cancel
           </Button>
           <Button isPending={isPending} onClick={() => mutate().catch(() => {})}>
-            Add person
+            Add member
           </Button>
         </>
       }

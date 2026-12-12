@@ -2,7 +2,7 @@
  * Which product modules a signed-in client can open.
  *
  * AI calling is the product being delivered, and it cannot be switched off:
- * overview, campaigns, call processes, call history, a single AI call,
+ * overview, campaigns, assistants, call history, a single AI call,
  * contacts, the do-not-call list, phone numbers, and calling settings.
  *
  * Every other module stays in the application. It is left out of navigation
@@ -14,7 +14,7 @@
 const AI_CALLING_MODULES = new Set([
   'dashboard',
   'campaigns',
-  'processes',
+  'assistants',
   'calls',
   'place_call',
   'contacts',

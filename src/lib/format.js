@@ -323,7 +323,7 @@ export const CALL_DIRECTION_LABELS = {
 };
 
 export const INBOUND_POLICY_LABELS = {
-  ai: 'AI agent answers',
+  ai: 'AI assistant answers',
   person: 'Rings the assigned person on their device',
   none: 'Not in service',
 };
@@ -341,23 +341,46 @@ export const USER_DEVICE_LABELS = {
   sip: 'My desk phone',
 };
 
-/** Vendors are proper nouns; the API sends their slugs. */
-export const PROVIDER_LABELS = {
-  platform: 'Built-in engine',
-  vapi: 'Vapi',
-  signalwire: 'SignalWire',
-  twilio: 'Twilio',
-  telnyx: 'Telnyx',
-  crazytel: 'Crazytel',
+/**
+ * The engines and networks behind the platform, by the values the API uses.
+ * Customers see these names, never the vendors behind them; the backend's
+ * twin is app/core/brand.py, and renaming one means renaming both.
+ */
+export const ENGINE = { NATIVE: 'native', STUDIO: 'studio', EXPRESS: 'express' };
+export const NETWORK = {
+  EXPRESS: 'express',
+  INTERNATIONAL: 'international',
+  WHOLESALE: 'wholesale',
+  AUSTRALIAN: 'australian',
 };
+
+/** Engine names, for where a provider runs the conversation. */
+export const ENGINE_LABELS = {
+  [ENGINE.NATIVE]: 'Native engine',
+  [ENGINE.STUDIO]: 'Studio engine',
+  [ENGINE.EXPRESS]: 'Express engine',
+};
+
+/** Network names, for where a number lives or a call is carried. */
+export const NETWORK_LABELS = {
+  [NETWORK.EXPRESS]: 'Express network',
+  [NETWORK.INTERNATIONAL]: 'International network',
+  [NETWORK.WHOLESALE]: 'Wholesale network',
+  [NETWORK.AUSTRALIAN]: 'Australian network',
+};
+
+/** A call's or number's provider: its engine name if it is one, else its network. */
+export function providerLabel(value) {
+  return ENGINE_LABELS[value] || NETWORK_LABELS[value] || EM_DASH;
+}
 
 export function labelFor(map, value, fallback = EM_DASH) {
   if (!value) return fallback;
   return map[value] || String(value).replace(/_/g, ' ');
 }
 
-/** Kinds of answer a call process captures. */
-export const CAPTURE_FIELD_TYPE_LABELS = {
+/** Kinds of answer an assistant's structured output holds. */
+export const STRUCTURED_OUTPUT_TYPE_LABELS = {
   text: 'Text',
   number: 'Number',
   yes_no: 'Yes / no',
@@ -365,17 +388,17 @@ export const CAPTURE_FIELD_TYPE_LABELS = {
   choice: 'One of a list',
 };
 
-/** Where a process's Vapi assistant stands. */
-export const VAPI_SYNC_LABELS = {
-  synced: 'In Vapi',
-  not_synced: 'Not in Vapi',
-  error: 'Vapi sync failed',
-  changed_in_vapi: 'Changed in Vapi',
+/** Where an assistant stands on the Studio engine, which keeps its own copy. */
+export const ENGINE_SYNC_LABELS = {
+  synced: 'Up to date',
+  not_synced: 'Not sent yet',
+  error: 'Update failed',
+  changed_in_engine: 'Changed outside the platform',
 };
 
-export const VAPI_SYNC_TONES = {
+export const ENGINE_SYNC_TONES = {
   synced: 'positive',
   not_synced: 'neutral',
   error: 'critical',
-  changed_in_vapi: 'caution',
+  changed_in_engine: 'caution',
 };

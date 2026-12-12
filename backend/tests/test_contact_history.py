@@ -52,7 +52,7 @@ def contact(client, alpha):
 
 
 def _seed_timeline(api_db, tenant_id, contact_id):
-    """Two calls (one inbound, one outbound, one with a hand-off) and a note,
+    """Two calls (one inbound, one outbound, one with a transfer) and a note,
     with distinct times so the order is unambiguous."""
     base = datetime(2026, 9, 1, 9, 0, tzinfo=timezone.utc)
     outbound = Call(
@@ -71,14 +71,14 @@ def _seed_timeline(api_db, tenant_id, contact_id):
     api_db.flush()
     outbound.created_at = base
     inbound.created_at = base + timedelta(hours=2)
-    handoff = CallTransferLog(
+    transfer = CallTransferLog(
         tenant_id=tenant_id, provider_call_sid="hist-out-1", from_user_id=None,
         to_sip_uri="sip:sales@pbx.example.com", transfer_type=TransferType.WARM,
         status=TransferStatus.BRIDGED,
     )
-    api_db.add(handoff)
+    api_db.add(transfer)
     api_db.flush()
-    handoff.created_at = base + timedelta(hours=1)
+    transfer.created_at = base + timedelta(hours=1)
     api_db.commit()
 
 
@@ -90,14 +90,14 @@ def test_history_is_one_timeline_newest_first(client, alpha, contact, api_db):
 
     assert body["total"] == 4
     kinds = [item["kind"] for item in body["items"]]
-    assert kinds == ["note", "call", "handoff", "call"], kinds
-    note, inbound, handoff, outbound = body["items"]
+    assert kinds == ["note", "call", "transfer", "call"], kinds
+    note, inbound, transfer, outbound = body["items"]
     assert note["body"] == "Wants a callback."
     assert note["author_name"] == "P"
     assert inbound["direction"] == "inbound"
-    assert handoff["transfer_target"] == "sip:sales@pbx.example.com"
-    assert handoff["transfer_by_agent"] is True
-    assert handoff["transfer_type"] == "warm"
+    assert transfer["transfer_target"] == "sip:sales@pbx.example.com"
+    assert transfer["transfer_by_agent"] is True
+    assert transfer["transfer_type"] == "warm"
     assert outbound["outcome"] == "answered_human"
     assert outbound["outcome_label"], "a plain-language outcome, not a code"
     assert outbound["has_transcript"] is True
@@ -117,7 +117,7 @@ def test_history_pages_across_kinds(client, alpha, contact, api_db):
     ).json()
 
     assert [i["kind"] for i in first["items"]] == ["note", "call"]
-    assert [i["kind"] for i in second["items"]] == ["handoff", "call"]
+    assert [i["kind"] for i in second["items"]] == ["transfer", "call"]
     assert first["total"] == second["total"] == 4
 
 

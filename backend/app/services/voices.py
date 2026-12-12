@@ -24,6 +24,7 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core import brand
 from app.core.config import settings as app_settings
 from app.core.errors import ProviderNotConfiguredError, ValidationError
 from app.core.security import decrypt_secret
@@ -70,7 +71,7 @@ def client(db: Session, tenant_id: int) -> ElevenLabsClient:
     resolved = credentials(db, tenant_id)
     if not resolved.api_key:
         raise ProviderNotConfiguredError(
-            "No ElevenLabs key is available. Add one under Settings to choose a "
+            "No ElevenLabs key is available. Add one under Org settings to choose a "
             "voice, or ask an administrator to configure a platform key.",
             provider="ElevenLabs",
         )
@@ -131,17 +132,16 @@ async def validate(
     voice = await client(db, tenant_id).get_voice(choice.voice_id)
     if not voice.is_stock and not supports_custom_voices(provider):
         raise ValidationError(
-            f"{voice.name} is one of your own ElevenLabs voices, and "
-            f"{provider.value} can only speak ElevenLabs' stock voices. Choose a "
-            "stock voice for this campaign, or run it through Vapi."
+            f"{voice.name} is one of your own voices, and the "
+            f"{brand.engine_name(provider)} can only speak stock voices. Choose a "
+            f"stock voice for this campaign, or run it on the {brand.engine_name(Provider.VAPI)}."
         )
 
     if choice.model:
         available = {model.model_id for model in await models(db, tenant_id)}
         if choice.model not in available:
             raise ValidationError(
-                f"{choice.model} is not an ElevenLabs speech model available to "
-                "this account."
+                f"{choice.model} is not a speech model available to this account."
             )
     return voice
 

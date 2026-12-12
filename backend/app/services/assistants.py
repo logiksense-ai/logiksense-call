@@ -1,14 +1,14 @@
-"""Call processes: AI calling processes the organisation sets up itself.
+"""Assistants: the AI calling configurations the organisation sets up itself.
 
-The client's requirement: once the system is built, a new AI calling process
-— a script, a purpose, the answers it must collect — is set up from the
+The client's requirement: once the system is built, a new assistant — a system
+prompt, a purpose, the structured outputs it must collect — is set up from the
 portal, with no development and no visit to the voice engine's dashboard.
 
-A process is one definition used everywhere an AI agent speaks: campaigns,
-single calls and inbound numbers. On Vapi it is mirrored as an assistant (and
-a structured output for its answers) that the platform creates and keeps in
-step on every save; on SignalWire it is sent inline with each call. Either
-way the portal is the source of truth.
+An assistant is one definition used everywhere an AI agent speaks: campaigns,
+single calls and inbound numbers. On Vapi it is mirrored as a Vapi assistant
+(and a Vapi structured output for its answers) that the platform creates and
+keeps in step on every save; on SignalWire it is sent inline with each call.
+Either way the portal is the source of truth.
 """
 from __future__ import annotations
 
@@ -19,16 +19,17 @@ from typing import Any, Iterable, Mapping, Optional
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core import brand
 from app.core.errors import ConflictError, NotFoundError, ProviderError, ValidationError
-from app.models.calling import CallProcess, Campaign
+from app.models.calling import Assistant, Campaign
 from app.models.crm import Customer
 from app.models.enums import Provider
 from app.models.telephony import PhoneNumber
 from app.models.tenancy import TenantSettings
 from app.providers.base import AgentSpec
 from app.providers.registry import configured_voice_providers, get_voice_provider, strictest_voice_engine
-from app.schemas.models import CallProcessIn, CallProcessOut, CaptureFieldType, ProcessVariableOut
-from app.services import handoffs as handoff_service, voices as voice_service
+from app.schemas.models import AssistantIn, AssistantOut, AssistantVariableOut, StructuredOutputType
+from app.services import transfers as transfer_service, voices as voice_service
 from app.services.contacts import attribute_key
 
 logger = logging.getLogger(__name__)
@@ -44,31 +45,31 @@ BUILT_IN_VARIABLES: tuple[tuple[str, str], ...] = (
     ("campaign_name", "The campaign the call belongs to, when it has one."),
 )
 
-#: How many contacts are read to list the imported column names a script may
+#: How many contacts are read to list the imported column names a prompt may
 #: use. A help list, not an inventory, so a bounded sample is enough.
 ATTRIBUTE_SAMPLE = 500
 
 # ------------------------------------------------------------------ lookup
-def get(db: Session, tenant_id: int, process_id: int) -> CallProcess:
-    process = db.get(CallProcess, process_id)
-    if process is None or process.tenant_id != tenant_id:
-        raise NotFoundError("Call process")
-    return process
+def get(db: Session, tenant_id: int, assistant_id: int) -> Assistant:
+    assistant = db.get(Assistant, assistant_id)
+    if assistant is None or assistant.tenant_id != tenant_id:
+        raise NotFoundError("Assistant not found.")
+    return assistant
 
 
-def default_for(db: Session, tenant_id: int) -> Optional[CallProcess]:
+def default_for(db: Session, tenant_id: int) -> Optional[Assistant]:
     row = db.execute(select(TenantSettings).where(TenantSettings.tenant_id == tenant_id)).scalar_one_or_none()
-    if row is None or row.default_process_id is None:
+    if row is None or row.default_assistant_id is None:
         return None
-    return db.get(CallProcess, row.default_process_id)
+    return db.get(Assistant, row.default_assistant_id)
 
 
 # -------------------------------------------------------------- validation
-async def validate(db: Session, tenant_id: int, data: CallProcessIn) -> dict[str, Any]:
-    """The stored form of a process, checked against what will run it.
+async def validate(db: Session, tenant_id: int, data: AssistantIn) -> dict[str, Any]:
+    """The stored form of an assistant, checked against what will run it.
 
-    A process can run on any engine the organisation has, so its voice and
-    hand-offs are checked against the least capable of them, the same rule the
+    An assistant can run on any engine the organisation has, so its voice and
+    transfers are checked against the least capable of them, the same rule the
     organisation default follows.
     """
     engine = strictest_voice_engine(db, tenant_id)
@@ -76,48 +77,48 @@ async def validate(db: Session, tenant_id: int, data: CallProcessIn) -> dict[str
     if data.voice_settings is not None:
         await voice_service.validate(db, tenant_id, provider=engine, choice=data.voice_settings)
         voice = data.voice_settings.model_dump(exclude_none=True)
-    handoff = None
-    if data.handoff_settings is not None:
-        handoff = handoff_service.validate(provider=engine, choice=data.handoff_settings).model_dump(
+    transfer = None
+    if data.transfer_settings is not None:
+        transfer = transfer_service.validate(provider=engine, choice=data.transfer_settings).model_dump(
             exclude_none=True
         )
     return {
         "name": data.name.strip(),
         "purpose": (data.purpose or "").strip() or None,
-        "script": data.script.strip(),
+        "system_prompt": data.system_prompt.strip(),
         "first_message": (data.first_message or "").strip() or None,
         "voice_settings": voice,
-        "handoff_settings": handoff,
-        "capture_fields": [field.model_dump(mode="json") for field in data.capture_fields],
+        "transfer_settings": transfer,
+        "structured_outputs": [field.model_dump(mode="json") for field in data.structured_outputs],
     }
 
 
 def ensure_unique_name(db: Session, tenant_id: int, name: str, *, exclude_id: Optional[int] = None) -> None:
-    query = select(CallProcess.id).where(CallProcess.tenant_id == tenant_id, CallProcess.name == name)
+    query = select(Assistant.id).where(Assistant.tenant_id == tenant_id, Assistant.name == name)
     if exclude_id is not None:
-        query = query.where(CallProcess.id != exclude_id)
+        query = query.where(Assistant.id != exclude_id)
     if db.execute(query).first() is not None:
-        raise ConflictError("A call process with that name already exists.")
+        raise ConflictError("An assistant with that name already exists.")
 
 
 # --------------------------------------------------------------- the agent
-def system_prompt(process: CallProcess) -> str:
-    """What the agent is told: the purpose as its goal, then the script."""
-    if process.purpose:
-        return f"Purpose of this call: {process.purpose}\n\n{process.script}"
-    return process.script
+def compose_prompt(assistant: Assistant) -> str:
+    """What the agent is told: the purpose as its goal, then the system prompt."""
+    if assistant.purpose:
+        return f"Purpose of this call: {assistant.purpose}\n\n{assistant.system_prompt}"
+    return assistant.system_prompt
 
 
-def agent_for(db: Session, process: CallProcess) -> AgentSpec:
-    """The agent a call runs when it uses this process."""
+def agent_for(db: Session, assistant: Assistant) -> AgentSpec:
+    """The agent a call runs when it uses this assistant."""
     return AgentSpec(
-        agent_id=process.vapi_assistant_id,
-        prompt=system_prompt(process),
-        first_message=process.first_message,
-        voice=voice_service._spec(process.voice_settings),
-        handoff=handoff_service._spec(process.handoff_settings),
-        capture=tuple(process.capture_fields or ()),
-        process_id=process.id,
+        agent_id=assistant.vapi_assistant_id,
+        prompt=compose_prompt(assistant),
+        first_message=assistant.first_message,
+        voice=voice_service._spec(assistant.voice_settings),
+        transfer=transfer_service._spec(assistant.transfer_settings),
+        structured_outputs=tuple(assistant.structured_outputs or ()),
+        assistant_id=assistant.id,
     )
 
 
@@ -125,37 +126,37 @@ def resolve(
     db: Session,
     tenant_id: int,
     *,
-    process_id: Optional[int] = None,
+    assistant_id: Optional[int] = None,
     fall_back_to_default: bool = True,
-) -> Optional[CallProcess]:
-    """The process a call should run: the one chosen, else the default."""
-    if process_id is not None:
-        return get(db, tenant_id, process_id)
+) -> Optional[Assistant]:
+    """The assistant a call should run: the one chosen, else the default."""
+    if assistant_id is not None:
+        return get(db, tenant_id, assistant_id)
     return default_for(db, tenant_id) if fall_back_to_default else None
 
 
-def require_ready(process: CallProcess, engine: Provider) -> None:
-    """Refuse to dial a process the engine cannot run yet, saying why."""
-    if engine is Provider.VAPI and not process.vapi_assistant_id:
+def require_ready(assistant: Assistant, engine: Provider) -> None:
+    """Refuse to dial an assistant the engine cannot run yet, saying why."""
+    if engine is Provider.VAPI and not assistant.vapi_assistant_id:
         raise ConflictError(
-            f"'{process.name}' is not in Vapi yet"
-            + (f": {process.vapi_sync_error}" if process.vapi_sync_error else ".")
-            + " Open it under Call processes and press Sync to Vapi."
+            f"'{assistant.name}' is not on the {brand.engine_name(engine)} yet"
+            + (f": {assistant.vapi_sync_error}" if assistant.vapi_sync_error else ".")
+            + " Open it under Assistants and press Update engine."
         )
 
 
 # --------------------------------------------------------------- variables
 def variable_name(raw: str) -> str:
-    """An imported column name as a script placeholder: ``Due date`` → ``due_date``."""
+    """An imported column name as a prompt placeholder: ``Due date`` → ``due_date``."""
     return attribute_key(raw)
 
 
 def call_variables(customer: Optional[Customer], *, campaign: Optional[Campaign] = None) -> dict[str, str]:
-    """Everything a script may say about the person being called.
+    """Everything a prompt may say about the person being called.
 
     Imported columns come first so a built-in name always wins: a column that
     happens to be called "phone" cannot replace the number being dialled. The
-    ``contact_*`` names are kept for scripts written before processes existed.
+    ``contact_*`` names are kept for prompts written before assistants existed.
     """
     values: dict[str, str] = {}
     if customer is not None:
@@ -179,10 +180,10 @@ def call_variables(customer: Optional[Customer], *, campaign: Optional[Campaign]
     return {key: value for key, value in values.items() if value != ""}
 
 
-def available_variables(db: Session, tenant_id: int) -> list[ProcessVariableOut]:
-    """The placeholders a script can use, for the editor's help list."""
+def available_variables(db: Session, tenant_id: int) -> list[AssistantVariableOut]:
+    """The placeholders a prompt can use, for the editor's help list."""
     seen = {name for name, _ in BUILT_IN_VARIABLES}
-    out = [ProcessVariableOut(name=name, description=text) for name, text in BUILT_IN_VARIABLES]
+    out = [AssistantVariableOut(name=name, description=text) for name, text in BUILT_IN_VARIABLES]
     rows = db.execute(
         select(Customer.attributes)
         .where(Customer.tenant_id == tenant_id, Customer.attributes.isnot(None))
@@ -194,24 +195,24 @@ def available_variables(db: Session, tenant_id: int) -> list[ProcessVariableOut]
         if isinstance(attributes, Mapping):
             columns.update(variable_name(str(key)) for key in attributes)
     for name in sorted(columns - seen - {""}):
-        out.append(ProcessVariableOut(name=name, description="From your imported contact data."))
+        out.append(AssistantVariableOut(name=name, description="From your imported contact data."))
     return out
 
 
 # ----------------------------------------------------------------- answers
 def answer_schema(fields: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
-    """The process's answer fields as JSON Schema, for engines that take one."""
+    """The assistant's structured outputs as JSON Schema, for engines that take one."""
     properties: dict[str, Any] = {}
     for item in fields:
         kind = item.get("type")
         spec: dict[str, Any]
-        if kind == CaptureFieldType.YES_NO.value:
+        if kind == StructuredOutputType.YES_NO.value:
             spec = {"type": "boolean"}
-        elif kind == CaptureFieldType.NUMBER.value:
+        elif kind == StructuredOutputType.NUMBER.value:
             spec = {"type": "number"}
-        elif kind == CaptureFieldType.DATE.value:
+        elif kind == StructuredOutputType.DATE.value:
             spec = {"type": "string", "format": "date"}
-        elif kind == CaptureFieldType.CHOICE.value:
+        elif kind == StructuredOutputType.CHOICE.value:
             spec = {"type": "string", "enum": list(item.get("options") or [])}
         else:
             spec = {"type": "string"}
@@ -221,7 +222,7 @@ def answer_schema(fields: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
 
 
 def normalise_answers(fields: Iterable[Mapping[str, Any]], raw: Optional[Mapping[str, Any]]) -> Optional[dict]:
-    """What the engine captured, held to the process's own field types.
+    """What the engine captured, held to the assistant's own field types.
 
     Unknown keys are dropped and an answer of the wrong shape becomes null:
     rules, webhooks and reports read these values, and they must be able to
@@ -241,17 +242,17 @@ def _coerce(item: Mapping[str, Any], value: Any) -> Any:
         return None
     kind = item.get("type")
     try:
-        if kind == CaptureFieldType.YES_NO.value:
+        if kind == StructuredOutputType.YES_NO.value:
             if isinstance(value, bool):
                 return value
             text = str(value).strip().lower()
             return True if text in ("yes", "true", "y", "1") else False if text in ("no", "false", "n", "0") else None
-        if kind == CaptureFieldType.NUMBER.value:
+        if kind == StructuredOutputType.NUMBER.value:
             number = float(str(value).replace(",", "").replace("$", "").strip())
             return int(number) if number.is_integer() else number
-        if kind == CaptureFieldType.DATE.value:
+        if kind == StructuredOutputType.DATE.value:
             return date.fromisoformat(str(value).strip()[:10]).isoformat()
-        if kind == CaptureFieldType.CHOICE.value:
+        if kind == StructuredOutputType.CHOICE.value:
             options = {option.lower(): option for option in item.get("options") or []}
             return options.get(str(value).strip().lower())
     except (TypeError, ValueError):
@@ -264,105 +265,107 @@ def vapi_connected(db: Session, tenant_id: int) -> bool:
     return Provider.VAPI in configured_voice_providers(db, tenant_id)
 
 
-async def sync_to_vapi(db: Session, process: CallProcess) -> bool:
-    """Create or update the process's assistant in the organisation's Vapi.
+async def sync_to_vapi(db: Session, assistant: Assistant) -> bool:
+    """Create or update the assistant's mirror in the organisation's Vapi.
 
-    Never raises for a Vapi failure: the process is the organisation's work and
+    Never raises for a Vapi failure: the assistant is the organisation's work and
     is kept; the reason is stored for the screen, and Sync can be pressed again.
-    Returns whether the assistant now matches the portal.
+    Returns whether the Vapi assistant now matches the portal.
     """
-    if not vapi_connected(db, process.tenant_id):
+    if not vapi_connected(db, assistant.tenant_id):
         return False
     from app.providers.vapi import assistant_payload
     from app.services.calls import callback_url
     from app.services.carriers import ensure_vapi_server_secret
 
-    vapi = get_voice_provider(db, process.tenant_id, Provider.VAPI)
+    vapi = get_voice_provider(db, assistant.tenant_id, Provider.VAPI)
     try:
-        handoff = handoff_service._spec(process.handoff_settings)
-        if handoff is not None:
-            process.vapi_handoff_tool_id = await vapi.ensure_handoff_tool(handoff, tool_id=process.vapi_handoff_tool_id)
-        elif process.vapi_handoff_tool_id:
-            await vapi.delete_tool(process.vapi_handoff_tool_id)
-            process.vapi_handoff_tool_id = None
-
-        if process.capture_fields:
-            process.vapi_structured_output_id = await vapi.save_structured_output(
-                name=process.name,
-                description=process.purpose or f"Answers captured by {process.name}.",
-                schema=answer_schema(process.capture_fields),
-                output_id=process.vapi_structured_output_id,
+        transfer = transfer_service._spec(assistant.transfer_settings)
+        if transfer is not None:
+            assistant.vapi_transfer_tool_id = await vapi.ensure_transfer_tool(
+                transfer, tool_id=assistant.vapi_transfer_tool_id
             )
-        elif process.vapi_structured_output_id:
-            await vapi.delete_structured_output(process.vapi_structured_output_id)
-            process.vapi_structured_output_id = None
+        elif assistant.vapi_transfer_tool_id:
+            await vapi.delete_tool(assistant.vapi_transfer_tool_id)
+            assistant.vapi_transfer_tool_id = None
+
+        if assistant.structured_outputs:
+            assistant.vapi_structured_output_id = await vapi.save_structured_output(
+                name=assistant.name,
+                description=assistant.purpose or f"Answers captured by {assistant.name}.",
+                schema=answer_schema(assistant.structured_outputs),
+                output_id=assistant.vapi_structured_output_id,
+            )
+        elif assistant.vapi_structured_output_id:
+            await vapi.delete_structured_output(assistant.vapi_structured_output_id)
+            assistant.vapi_structured_output_id = None
 
         settings_row = db.execute(
-            select(TenantSettings).where(TenantSettings.tenant_id == process.tenant_id)
+            select(TenantSettings).where(TenantSettings.tenant_id == assistant.tenant_id)
         ).scalar_one()
         server_url = callback_url("/api/v1/webhooks/vapi/report")
-        assistant = await vapi.save_assistant(
+        remote = await vapi.save_assistant(
             assistant_payload(
-                name=process.name,
-                system_prompt=system_prompt(process),
-                first_message=process.first_message,
-                voice=voice_service._spec(process.voice_settings),
-                tool_ids=[process.vapi_handoff_tool_id] if process.vapi_handoff_tool_id else [],
-                structured_output_ids=[process.vapi_structured_output_id] if process.vapi_structured_output_id else [],
+                name=assistant.name,
+                system_prompt=compose_prompt(assistant),
+                first_message=assistant.first_message,
+                voice=voice_service._spec(assistant.voice_settings),
+                tool_ids=[assistant.vapi_transfer_tool_id] if assistant.vapi_transfer_tool_id else [],
+                structured_output_ids=[assistant.vapi_structured_output_id] if assistant.vapi_structured_output_id else [],
                 server_url=server_url,
                 server_secret=ensure_vapi_server_secret(db, settings_row) if server_url else None,
-                metadata={"platform_process_id": process.id, "tenant_id": process.tenant_id},
+                metadata={"platform_assistant_id": assistant.id, "tenant_id": assistant.tenant_id},
             ),
-            assistant_id=process.vapi_assistant_id,
+            assistant_id=assistant.vapi_assistant_id,
         )
     except ProviderError as exc:
-        process.vapi_sync_error = exc.message[:500]
+        assistant.vapi_sync_error = exc.message[:500]
         db.flush()
-        logger.warning("process_vapi_sync_failed process_id=%s reason=%s", process.id, exc.message)
+        logger.warning("assistant_vapi_sync_failed assistant_id=%s reason=%s", assistant.id, exc.message)
         return False
 
-    process.vapi_assistant_id = str(assistant.get("id") or process.vapi_assistant_id)
-    process.vapi_synced_at = _vapi_time(assistant.get("updatedAt")) or datetime.now(timezone.utc)
-    process.vapi_sync_error = None
+    assistant.vapi_assistant_id = str(remote.get("id") or assistant.vapi_assistant_id)
+    assistant.vapi_synced_at = _vapi_time(remote.get("updatedAt")) or datetime.now(timezone.utc)
+    assistant.vapi_sync_error = None
     db.flush()
-    logger.info("process_vapi_synced process_id=%s assistant=%s", process.id, process.vapi_assistant_id)
+    logger.info("assistant_vapi_synced assistant_id=%s assistant=%s", assistant.id, assistant.vapi_assistant_id)
     return True
 
 
-async def vapi_status(db: Session, process: CallProcess, *, check_drift: bool) -> str:
+async def vapi_status(db: Session, assistant: Assistant, *, check_drift: bool) -> str:
     """Where the Vapi mirror stands, as the screen reports it."""
-    if process.vapi_sync_error:
+    if assistant.vapi_sync_error:
         return "error"
-    if not process.vapi_assistant_id or not vapi_connected(db, process.tenant_id):
+    if not assistant.vapi_assistant_id or not vapi_connected(db, assistant.tenant_id):
         return "not_synced"
-    if check_drift and process.vapi_synced_at:
+    if check_drift and assistant.vapi_synced_at:
         try:
-            assistant = await get_voice_provider(db, process.tenant_id, Provider.VAPI).fetch_assistant(
-                process.vapi_assistant_id
+            remote = await get_voice_provider(db, assistant.tenant_id, Provider.VAPI).fetch_assistant(
+                assistant.vapi_assistant_id
             )
         except ProviderError:
             return "not_synced"
-        updated = _vapi_time(assistant.get("updatedAt"))
-        if updated and (updated - process.vapi_synced_at).total_seconds() > 1:
-            return "changed_in_vapi"
+        updated = _vapi_time(remote.get("updatedAt"))
+        if updated and (updated - assistant.vapi_synced_at).total_seconds() > 1:
+            return "changed_in_engine"
     return "synced"
 
 
-async def remove_from_vapi(db: Session, process: CallProcess) -> None:
-    """Delete the process's assistant, answer output and hand-off tool."""
-    if not vapi_connected(db, process.tenant_id):
+async def remove_from_vapi(db: Session, assistant: Assistant) -> None:
+    """Delete the assistant's Vapi assistant, structured output and transfer tool."""
+    if not vapi_connected(db, assistant.tenant_id):
         return
-    vapi = get_voice_provider(db, process.tenant_id, Provider.VAPI)
+    vapi = get_voice_provider(db, assistant.tenant_id, Provider.VAPI)
     for remover, ident in (
-        (vapi.delete_assistant, process.vapi_assistant_id),
-        (vapi.delete_structured_output, process.vapi_structured_output_id),
-        (vapi.delete_tool, process.vapi_handoff_tool_id),
+        (vapi.delete_assistant, assistant.vapi_assistant_id),
+        (vapi.delete_structured_output, assistant.vapi_structured_output_id),
+        (vapi.delete_tool, assistant.vapi_transfer_tool_id),
     ):
         if ident:
             try:
                 await remover(ident)
             except ProviderError as exc:
-                logger.warning("process_vapi_remove_failed process_id=%s reason=%s", process.id, exc.message)
+                logger.warning("assistant_vapi_remove_failed assistant_id=%s reason=%s", assistant.id, exc.message)
 
 
 def _vapi_time(value: Any) -> Optional[datetime]:
@@ -375,30 +378,32 @@ def _vapi_time(value: Any) -> Optional[datetime]:
 
 
 # ------------------------------------------------------------------- usage
-def usage(db: Session, process: CallProcess) -> tuple[int, int, bool]:
+def usage(db: Session, assistant: Assistant) -> tuple[int, int, bool]:
     """How many campaigns and numbers use it, and whether it is the default."""
-    campaigns = db.execute(select(func.count(Campaign.id)).where(Campaign.process_id == process.id)).scalar_one()
-    numbers = db.execute(select(func.count(PhoneNumber.id)).where(PhoneNumber.process_id == process.id)).scalar_one()
-    default = default_for(db, process.tenant_id)
-    return campaigns, numbers, bool(default and default.id == process.id)
+    campaigns = db.execute(select(func.count(Campaign.id)).where(Campaign.assistant_id == assistant.id)).scalar_one()
+    numbers = db.execute(
+        select(func.count(PhoneNumber.id)).where(PhoneNumber.assistant_id == assistant.id)
+    ).scalar_one()
+    default = default_for(db, assistant.tenant_id)
+    return campaigns, numbers, bool(default and default.id == assistant.id)
 
 
-def ensure_unused(db: Session, process: CallProcess) -> None:
-    campaigns, numbers, is_default = usage(db, process)
+def ensure_unused(db: Session, assistant: Assistant) -> None:
+    campaigns, numbers, is_default = usage(db, assistant)
     reasons = []
     if is_default:
-        reasons.append("it is the default process")
+        reasons.append("it is the default assistant")
     if campaigns:
         reasons.append(f"{campaigns} campaign{'s use' if campaigns != 1 else ' uses'} it")
     if numbers:
         reasons.append(f"{numbers} number{'s answer' if numbers != 1 else ' answers'} with it")
     if reasons:
-        raise ConflictError(f"'{process.name}' cannot be deleted: " + "; ".join(reasons) + ".")
+        raise ConflictError(f"'{assistant.name}' cannot be deleted: " + "; ".join(reasons) + ".")
 
 
-async def to_out(db: Session, process: CallProcess, *, check_drift: bool = False) -> CallProcessOut:
-    campaigns, numbers, is_default = usage(db, process)
-    out = CallProcessOut.model_validate(process)
-    out.vapi_status = await vapi_status(db, process, check_drift=check_drift)
+async def to_out(db: Session, assistant: Assistant, *, check_drift: bool = False) -> AssistantOut:
+    campaigns, numbers, is_default = usage(db, assistant)
+    out = AssistantOut.model_validate(assistant)
+    out.engine_sync_status = await vapi_status(db, assistant, check_drift=check_drift)
     out.campaign_count, out.number_count, out.is_default = campaigns, numbers, is_default
     return out

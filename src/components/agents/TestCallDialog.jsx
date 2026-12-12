@@ -1,16 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Mic, MicOff, PhoneOff } from 'lucide-react';
-import { processes as processesApi } from '../../api/endpoints';
+import { assistants as assistantsApi } from '../../api/endpoints';
 import { CONVERSATION_STATUS, useAgentConversation } from '../../hooks/useAgentConversation';
 import { Button, Callout, Dialog } from '../ui';
 import Transcript from '../calls/Transcript';
 import { cn } from '../../lib/utils';
 
 /**
- * Talk to an agent from the browser before it calls anyone.
+ * Talk to an assistant from the browser before it calls anyone.
  *
- * Runs the saved process on the built-in voice engine — same script, voice and
- * hand-offs a caller gets — and shows the conversation as it is transcribed.
+ * Runs the saved assistant on the built-in voice engine — same system prompt,
+ * voice and transfers a caller gets — and shows the conversation as it is transcribed.
  */
 
 const { idle, connecting, waiting, live, ended, failed } = CONVERSATION_STATUS;
@@ -35,7 +35,7 @@ function clock(seconds) {
 
 function statusLabel(status, agentState) {
   if (status === connecting) return 'Connecting';
-  if (status === waiting) return 'Waiting for the agent';
+  if (status === waiting) return 'Waiting for the assistant';
   if (status === live) return AGENT_STATE_LABELS[agentState] || 'Listening';
   if (status === ended) return 'Conversation ended';
   if (status === failed) return 'Test did not run';
@@ -73,7 +73,7 @@ function Presence({ status, agentState }) {
   );
 }
 
-export default function TestCallDialog({ process, onClose }) {
+export default function TestCallDialog({ assistant, onClose }) {
   const conversation = useAgentConversation();
   const { status, agentState, turns, error, elapsed, muted } = conversation;
   const [reference, setReference] = useState(null);
@@ -88,7 +88,7 @@ export default function TestCallDialog({ process, onClose }) {
     setFinalTurns(null);
     let session;
     try {
-      session = await processesApi.startTest(process.id);
+      session = await assistantsApi.startTest(assistant.id);
     } catch (startError) {
       conversation.fail(startError?.message || 'The test could not be started.');
       return;
@@ -112,7 +112,7 @@ export default function TestCallDialog({ process, onClose }) {
     const poll = async () => {
       attempts += 1;
       try {
-        const result = await processesApi.testResult(process.id, reference);
+        const result = await assistantsApi.testResult(assistant.id, reference);
         if (cancelled) return;
         if (result.state === 'failed') {
           conversation.fail(result.message);
@@ -134,7 +134,7 @@ export default function TestCallDialog({ process, onClose }) {
     };
     // `conversation.fail` is stable; re-polling is keyed on the session ending.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reference, status, process.id]);
+  }, [reference, status, assistant.id]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
@@ -150,8 +150,8 @@ export default function TestCallDialog({ process, onClose }) {
     <Dialog
       open
       onClose={close}
-      title={`Test ${process.name}`}
-      description="Talk to this agent from your browser. It runs exactly as it would on a call."
+      title="Talk to assistant"
+      description={`Talk to ${assistant.name} from your browser. It runs exactly as it would on a call.`}
       footer={
         inProgress ? (
           <>
@@ -206,7 +206,7 @@ export default function TestCallDialog({ process, onClose }) {
           )}
         </div>
       </div>
-      {/* Where the agent's voice plays. */}
+      {/* Where the assistant's voice plays. */}
       <div ref={conversation.audioRef} className="hidden" />
     </Dialog>
   );

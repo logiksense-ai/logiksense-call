@@ -33,7 +33,7 @@ class PlatformVoiceEngine:
     supports_custom_voices = False
     #: Cold transfer only, for now: the worker hands the SIP leg over with a
     #: REFER. A warm destination is refused at save time, never downgraded.
-    supports_warm_handoff = False
+    supports_warm_transfer = False
 
     def __init__(self, db: Session, tenant_id: int):
         self._db = db

@@ -202,7 +202,7 @@ def update_contact(
 def contact_history(
     contact_id: int, scope: Scope, params: Annotated[PageParams, Depends()]
 ) -> Page[ContactHistoryItemOut]:
-    """Calls, hand-offs and notes for one contact, newest first, as one list."""
+    """Calls, transfers and notes for one contact, newest first, as one list."""
     customer = scope.get(Customer, contact_id, label="Contact")
     result = contact_service.history(
         scope.db, tenant_id=scope.tenant_id, customer=customer,

@@ -141,13 +141,13 @@ export default function BillingPage() {
       ) : null}
 
       <Card>
-        <CardHeader title="Ledger" description="Every charge and credit, with the call it belongs to." />
+        <CardHeader title="Transactions" description="Every charge and credit, with the call it belongs to." />
         {transactions.error ? (
           <div className="p-4">
             <ErrorState error={transactions.error} onRetry={transactions.refetch} />
           </div>
         ) : transactions.isInitialLoad ? (
-          <Spinner label="Loading ledger" />
+          <Spinner label="Loading transactions" />
         ) : (
           <>
             <DataTable

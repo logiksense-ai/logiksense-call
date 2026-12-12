@@ -20,6 +20,7 @@ from typing import Any, Callable, Optional, TypeVar
 from twilio.base.exceptions import TwilioRestException
 from twilio.rest import Client
 
+from app.core import brand
 from app.core.errors import ProviderError, ProviderNotConfiguredError
 from app.core.phone import normalise_phone
 from app.models.enums import Attestation, Provider
@@ -34,6 +35,10 @@ from app.providers.base import (
 logger = logging.getLogger(__name__)
 
 PROVIDER_LABEL = "Twilio"
+#: What customers call this carrier; its own name never reaches them.
+NETWORK = brand.network_name(Provider.TWILIO)
+#: The platform holds this carrier's credentials, so a customer can only wait or ask.
+_UNAVAILABLE = f"The {NETWORK} is unavailable right now. Try again in a few minutes, and contact support if it continues."
 T = TypeVar("T")
 
 #: Twilio's Voice Integrity / SHAKEN attestation strings.
@@ -55,11 +60,8 @@ class TwilioProvider:
 
     def __init__(self, credentials: ProviderCredentials):
         if not credentials.account_sid or not credentials.auth_token:
-            raise ProviderNotConfiguredError(
-                "Twilio is not configured on this server. An administrator must "
-                "set TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN.",
-                provider=PROVIDER_LABEL,
-            )
+            logger.error("twilio_not_configured missing=TWILIO_ACCOUNT_SID,TWILIO_AUTH_TOKEN")
+            raise ProviderNotConfiguredError(_UNAVAILABLE, provider=PROVIDER_LABEL)
         self._client = Client(credentials.account_sid, credentials.auth_token)
         self._account_sid = credentials.account_sid
 
@@ -75,7 +77,7 @@ class TwilioProvider:
             ) from exc
         except Exception as exc:  # pragma: no cover - network/SDK failure
             raise ProviderError(
-                "Could not reach Twilio. Try again shortly.",
+                f"Could not reach the {NETWORK}. Try again shortly.",
                 provider=PROVIDER_LABEL,
                 upstream=str(exc),
             ) from exc
@@ -322,8 +324,8 @@ def _readable_error(exc: TwilioRestException) -> str:
         21_216: "That number has not been verified for this trial account.",
         21_452: "No numbers are available in that area code.",
         21_422: "That number is no longer available to purchase.",
-        20_003: "Twilio rejected the platform credentials.",
-        20_404: "Twilio does not recognise that resource.",
-        20_429: "Twilio is rate limiting this account. Reduce campaign pacing.",
+        20_003: _UNAVAILABLE,
+        20_404: f"The {NETWORK} does not recognise that resource.",
+        20_429: f"The {NETWORK} is rate limiting this account. Reduce campaign pacing.",
     }
-    return mapping.get(exc.code, "Twilio rejected the request.")
+    return mapping.get(exc.code, f"The {NETWORK} rejected the request.")

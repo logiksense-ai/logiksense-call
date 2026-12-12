@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.errors import ConflictError, NotFoundError, PaymentRequiredError, ProviderNotConfiguredError
 from app.core.security import decrypt_secret
-from app.models.calling import Call, CallProcess
+from app.models.calling import Assistant, Call
 from app.models.enums import (
     CallStatus,
     NumberInboundPolicy,
@@ -64,7 +64,7 @@ TEST_CLAIM_WINDOW = timedelta(minutes=5)
 _PLACEHOLDER = re.compile(r"\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}")
 _WHITESPACE = re.compile(r"\s+")
 
-#: Values spliced into a script are one line and short: a contact field is a
+#: Values spliced into a prompt are one line and short: a contact field is a
 #: name or a date, never a paragraph, and a paragraph is where an instruction
 #: smuggled into an imported spreadsheet would live.
 MAX_VARIABLE_LENGTH = 200
@@ -89,7 +89,7 @@ def _clean_value(value: Any) -> str:
 def render_placeholders(text: Optional[str], variables: Mapping[str, str]) -> Optional[str]:
     """Fill ``{{name}}`` from the call's variables.
 
-    Scripts are written once in that notation for every engine. A placeholder
+    Prompts are written once in that notation for every engine. A placeholder
     the call has no value for is dropped rather than spoken as braces.
     """
     if text is None:
@@ -100,13 +100,13 @@ def render_placeholders(text: Optional[str], variables: Mapping[str, str]) -> Op
 def agent_document(agent: AgentSpec) -> dict[str, Any]:
     """The agent, in the neutral shape a worker runs.
 
-    Placeholders are filled here, once, so every worker renders a script the
+    Placeholders are filled here, once, so every worker renders a prompt the
     same way. The variables also travel separately as ``context``: the worker
     presents them to the model as facts about the call, marked as data.
     """
     if not (agent.prompt or "").strip():
         raise ProviderNotConfiguredError(
-            "This agent has no script yet. Write one before it can take calls.",
+            "This assistant has no system prompt yet. Write one before it can take calls.",
             provider="Voice engine",
         )
     variables = {str(key): _clean_value(value) for key, value in agent.context.items() if str(value).strip()}
@@ -115,9 +115,9 @@ def agent_document(agent: AgentSpec) -> dict[str, Any]:
         "first_message": (render_placeholders(agent.first_message, variables) or "").strip() or None,
         "context": variables,
         "voice": asdict(agent.voice) if agent.voice else None,
-        "handoff": [asdict(item) for item in agent.handoff.destinations] if agent.handoff else [],
-        "capture": [dict(item) for item in agent.capture],
-        "process_id": agent.process_id,
+        "transfer_destinations": [asdict(item) for item in agent.transfer.destinations] if agent.transfer else [],
+        "structured_outputs": [dict(item) for item in agent.structured_outputs],
+        "assistant_id": agent.assistant_id,
     }
 
 
@@ -156,7 +156,7 @@ def _open(
     config: dict[str, Any],
     claim_window: timedelta,
     call_id: Optional[int] = None,
-    process_id: Optional[int] = None,
+    assistant_id: Optional[int] = None,
     user_id: Optional[int] = None,
     state: RuntimeSessionState = RuntimeSessionState.PENDING,
     reference: Optional[str] = None,
@@ -168,7 +168,7 @@ def _open(
         kind=kind,
         state=state,
         call_id=call_id,
-        process_id=process_id,
+        assistant_id=assistant_id,
         user_id=user_id,
         config={"version": CONFIG_VERSION, "kind": kind.value, **config},
         claim_expires_at=datetime.now(timezone.utc) + claim_window,
@@ -209,21 +209,21 @@ def open_outbound(db: Session, *, tenant_id: int, request: OutboundCallRequest) 
         config=config,
         claim_window=CLAIM_WINDOW,
         call_id=request.call_id,
-        process_id=agent.process_id,
+        assistant_id=agent.assistant_id,
     )
     db.commit()
     return session
 
 
-def open_test(db: Session, *, process: CallProcess, user: User) -> RuntimeSession:
+def open_test(db: Session, *, assistant: Assistant, user: User) -> RuntimeSession:
     """A conversation with an agent from the browser, no phone involved.
 
-    It runs the process exactly as a call would, so what the person hears is
+    It runs the assistant exactly as a call would, so what the person hears is
     what a customer will hear.
     """
-    from app.services import processes as process_service
+    from app.services import assistants as assistant_service
 
-    agent = process_service.agent_for(db, process)
+    agent = assistant_service.agent_for(db, assistant)
     config = {
         "agent": agent_document(agent),
         "dial": None,
@@ -231,11 +231,11 @@ def open_test(db: Session, *, process: CallProcess, user: User) -> RuntimeSessio
     }
     session = _open(
         db,
-        tenant_id=process.tenant_id,
+        tenant_id=assistant.tenant_id,
         kind=RuntimeSessionKind.TEST,
         config=config,
         claim_window=TEST_CLAIM_WINDOW,
-        process_id=process.id,
+        assistant_id=assistant.id,
         user_id=user.id,
     )
     db.commit()
@@ -253,7 +253,7 @@ def open_inbound(
     """
     from app.core.phone import normalise_phone
     from app.services import calls as call_service
-    from app.services import dialer, processes as process_service
+    from app.services import assistants as assistant_service, dialer
 
     parsed = normalise_phone(called)
     number = db.execute(
@@ -262,7 +262,7 @@ def open_inbound(
     if number is None:
         raise NotFoundError("That number is not in service.")
     if number.inbound_policy is not NumberInboundPolicy.AI:
-        raise ConflictError("That number is not set up for the agent to answer.")
+        raise ConflictError("That number is not set up for the assistant to answer.")
     if (refusal := billing.inbound_refusal(db, tenant_id=number.tenant_id)) is not None:
         logger.info("inbound_refused tenant_id=%s reason=billing", number.tenant_id)
         raise PaymentRequiredError(refusal)
@@ -271,11 +271,11 @@ def open_inbound(
     call = call_service.record_inbound(
         db, number=number, caller=caller, provider_call_id=reference, engine=Provider.PLATFORM
     )
-    agent = dialer.resolve_tenant_agent(db, number.tenant_id, process_id=number.process_id)
+    agent = dialer.resolve_tenant_agent(db, number.tenant_id, assistant_id=number.assistant_id)
     customer = call.customer
-    agent = replace(agent, context=process_service.call_variables(customer))
-    # What the agent captures is held to this process's fields.
-    call.process_id = agent.process_id
+    agent = replace(agent, context=assistant_service.call_variables(customer))
+    # What the agent collects is held to this assistant's structured outputs.
+    call.assistant_id = agent.assistant_id
     config = {
         "agent": agent_document(agent),
         "dial": None,
@@ -289,7 +289,7 @@ def open_inbound(
         config=config,
         claim_window=CLAIM_WINDOW,
         call_id=call.id,
-        process_id=agent.process_id,
+        assistant_id=agent.assistant_id,
         state=RuntimeSessionState.ACTIVE,
         reference=reference,
     )
@@ -368,7 +368,7 @@ def worker_view(db: Session, session: RuntimeSession) -> dict[str, Any]:
 
 # ------------------------------------------------------------ what happened
 #: Event types a worker reports, in lifecycle order.
-EVENT_TYPES = ("ringing", "answered", "handoff", "ended", "failed")
+EVENT_TYPES = ("ringing", "answered", "transfer", "ended", "failed")
 
 
 def _turns_text(turns: list[Mapping[str, Any]]) -> Optional[str]:
@@ -390,13 +390,13 @@ def snapshot_from_event(reference: str, event: Mapping[str, Any]) -> Optional[Ca
     raw = {"runtime_event": kind}
     if kind == "ringing":
         return CallSnapshot(provider_call_id=reference, status=CallStatus.RINGING, raw=raw)
-    if kind in ("answered", "handoff"):
+    if kind in ("answered", "transfer"):
         return CallSnapshot(
             provider_call_id=reference,
             status=CallStatus.IN_PROGRESS,
             answered=True,
             answered_at=event.get("answered_at") or at,
-            raw={**raw, **({"handoff": event.get("handoff")} if kind == "handoff" else {})},
+            raw={**raw, **({"transfer": event.get("transfer")} if kind == "transfer" else {})},
         )
     if kind in ("ended", "failed"):
         turns = list(event.get("transcript") or [])
@@ -512,12 +512,12 @@ TEST_FAILURE_MESSAGES = {
 }
 
 
-def test_result(db: Session, *, tenant_id: int, process_id: int, reference: str) -> dict[str, Any]:
+def test_result(db: Session, *, tenant_id: int, assistant_id: int, reference: str) -> dict[str, Any]:
     session = get_by_reference(db, reference)
     if (
         session.tenant_id != tenant_id
         or session.kind is not RuntimeSessionKind.TEST
-        or session.process_id != process_id
+        or session.assistant_id != assistant_id
     ):
         raise NotFoundError("No such test.")
     message = None

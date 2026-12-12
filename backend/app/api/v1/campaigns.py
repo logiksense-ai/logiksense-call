@@ -13,6 +13,7 @@ from typing import Annotated, Optional
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import func, select
 
+from app.core import brand
 from app.core.deps import Scope, SupervisorScope
 from app.core.errors import ConflictError, PaymentRequiredError, ValidationError
 from app.models.calling import Call, Campaign, CampaignLead
@@ -28,17 +29,17 @@ from app.schemas.models import (
     CampaignOut,
     CampaignProgressOut,
     CampaignUpdateRequest,
-    HandoffSettings,
     LeadOut,
+    TransferSettings,
     VoiceSettings,
 )
 from app.services import (
+    assistants as assistant_service,
     billing as billing_service,
-    processes as process_service,
     campaign_leads,
     events,
-    handoffs as handoff_service,
     stats as stats_service,
+    transfers as transfer_service,
     voices as voice_service,
 )
 from app.workers import dialer as dialer_worker
@@ -65,13 +66,13 @@ async def _checked_voice(
     return choice.model_dump(exclude_none=True)
 
 
-def _checked_handoff(
-    provider: Provider, choice: Optional[HandoffSettings]
+def _checked_transfer(
+    provider: Provider, choice: Optional[TransferSettings]
 ) -> Optional[dict]:
-    """A hand-off this engine can perform, as a document, or None."""
+    """A transfer this engine can perform, as a document, or None."""
     if choice is None:
         return None
-    return handoff_service.validate(provider=provider, choice=choice).model_dump(
+    return transfer_service.validate(provider=provider, choice=choice).model_dump(
         exclude_none=True
     )
 
@@ -129,8 +130,8 @@ async def create_campaign(
     available = configured_voice_providers(scope.db, scope.tenant_id)
     if data.provider not in available:
         raise ValidationError(
-            f"{data.provider.value} is not available for this organisation. "
-            f"Configured: {', '.join(p.value for p in available) or 'none'}."
+            f"The {brand.engine_name(data.provider)} is not available for this organisation. "
+            f"Available: {', '.join(brand.engine_name(p) for p in available) or 'none'}."
         )
 
     existing = scope.db.execute(
@@ -140,15 +141,15 @@ async def create_campaign(
         raise ConflictError("A campaign with that name already exists.")
 
     voice = await _checked_voice(scope, data.provider, data.voice_settings)
-    handoff = _checked_handoff(data.provider, data.handoff_settings)
-    if data.process_id is not None:
-        process_service.get(scope.db, scope.tenant_id, data.process_id)
+    transfer = _checked_transfer(data.provider, data.transfer_settings)
+    if data.assistant_id is not None:
+        assistant_service.get(scope.db, scope.tenant_id, data.assistant_id)
 
     campaign = Campaign(
         name=data.name.strip(),
         description=data.description,
         provider=data.provider,
-        process_id=data.process_id,
+        assistant_id=data.assistant_id,
         voice_agent_id=data.voice_agent_id,
         agent_prompt=data.agent_prompt,
         status=CampaignStatus.DRAFT,
@@ -162,11 +163,11 @@ async def create_campaign(
         calling_days=data.calling_days,
         default_timezone=data.default_timezone,
         voice_settings=voice,
-        handoff_settings=handoff,
+        transfer_settings=transfer,
     )
     scope.add(campaign)
     scope.db.flush()
-    await handoff_service.sync_engine(scope.db, campaign)
+    await transfer_service.sync_engine(scope.db, campaign)
     scope.commit()
     return _with_progress(scope, campaign)
 
@@ -187,16 +188,16 @@ async def update_campaign(
         )
         campaign.voice_settings = payload.pop("voice_settings")
 
-    if "process_id" in payload:
-        process_id = payload.pop("process_id")
-        if process_id is not None:
-            process_service.get(scope.db, scope.tenant_id, process_id)
-        campaign.process_id = process_id
+    if "assistant_id" in payload:
+        assistant_id = payload.pop("assistant_id")
+        if assistant_id is not None:
+            assistant_service.get(scope.db, scope.tenant_id, assistant_id)
+        campaign.assistant_id = assistant_id
 
-    handoff_changed = "handoff_settings" in payload
-    if handoff_changed:
-        payload.pop("handoff_settings")
-        campaign.handoff_settings = _checked_handoff(campaign.provider, data.handoff_settings)
+    transfer_changed = "transfer_settings" in payload
+    if transfer_changed:
+        payload.pop("transfer_settings")
+        campaign.transfer_settings = _checked_transfer(campaign.provider, data.transfer_settings)
 
     # Reassigning who a campaign bills is an administrator's decision, and the
     # new owner must belong to this organisation.
@@ -212,11 +213,11 @@ async def update_campaign(
     if campaign.calling_window_start == campaign.calling_window_end:
         raise ValidationError("The calling window must be longer than zero minutes.")
 
-    # The assistant a Vapi campaign uses may have changed too, so a change to
+    # The Vapi assistant a campaign uses may have changed too, so a change to
     # either the destinations or the assistant re-syncs the engine.
-    if handoff_changed or "voice_agent_id" in payload:
+    if transfer_changed or "voice_agent_id" in payload:
         scope.db.flush()
-        await handoff_service.sync_engine(scope.db, campaign)
+        await transfer_service.sync_engine(scope.db, campaign)
 
     scope.commit()
     return _with_progress(scope, campaign)
@@ -253,19 +254,19 @@ def start_campaign(campaign_id: int, scope: SupervisorScope) -> CampaignOut:
             "This campaign has no contacts left to call. Add leads before starting it."
         )
 
-    process = (
-        process_service.get(scope.db, scope.tenant_id, campaign.process_id)
-        if campaign.process_id is not None
+    assistant = (
+        assistant_service.get(scope.db, scope.tenant_id, campaign.assistant_id)
+        if campaign.assistant_id is not None
         else None
     )
-    if process is None and not campaign.voice_agent_id and not (campaign.agent_prompt or "").strip():
-        process = process_service.default_for(scope.db, scope.tenant_id)
-        if process is None:
+    if assistant is None and not campaign.voice_agent_id and not (campaign.agent_prompt or "").strip():
+        assistant = assistant_service.default_for(scope.db, scope.tenant_id)
+        if assistant is None:
             raise ConflictError(
-                "This campaign has no call process. Choose one for it, or set a default under Settings."
+                "This campaign has no assistant. Choose one for it, or set a default assistant under Org settings."
             )
-    if process is not None:
-        process_service.require_ready(process, campaign.provider)
+    if assistant is not None:
+        assistant_service.require_ready(assistant, campaign.provider)
     if campaign.created_by_user_id is None:
         raise ConflictError("This campaign has no owner. Reassign it first.")
 

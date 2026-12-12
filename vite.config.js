@@ -9,7 +9,7 @@ import react from '@vitejs/plugin-react';
  */
 const BRAND_DEFAULTS = {
   VITE_APP_NAME: 'Outcalling',
-  VITE_APP_TAGLINE: 'AI voice agents that call, qualify and hand off.',
+  VITE_APP_TAGLINE: 'AI voice assistants that call, qualify and transfer.',
 };
 for (const [key, value] of Object.entries(BRAND_DEFAULTS)) {
   process.env[key] ||= value;

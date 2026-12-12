@@ -1,9 +1,9 @@
 """What the model is told, assembled from the job.
 
-The organisation's script comes first and is theirs. Around it sit the rules
-every phone conversation needs — short turns, numbers spoken aloud, no
-invented facts — and the call's facts, fenced and labelled as data so a
-contact record cannot pose as an instruction.
+The assistant's system prompt comes first and is the organisation's. Around
+it sit the rules every phone conversation needs — short turns, numbers spoken
+aloud, no invented facts — and the call's facts, fenced and labelled as data
+so a contact record cannot pose as an instruction.
 """
 from __future__ import annotations
 
@@ -29,15 +29,15 @@ PHONE_RULES = """\
 )
 
 
-def handoff_tool_name(label: str) -> str:
+def transfer_tool_name(label: str) -> str:
     """The tool the model calls to reach a destination.
 
-    Mirrors the control plane's naming for the hosted engines, so a process's
-    hand-offs read the same whichever engine runs it. One tool per
+    Mirrors the control plane's naming for the hosted engines, so an
+    assistant's transfers read the same whichever engine runs it. One tool per
     destination: the model picks a name, never reproduces an address.
     """
     slug = _TOOL_SLUG.sub("_", label.strip().lower()).strip("_")[:40]
-    return f"hand_off_to_{slug or 'person'}"
+    return f"transfer_to_{slug or 'person'}"
 
 
 def _context_block(context: dict) -> str:
@@ -52,14 +52,14 @@ def _context_block(context: dict) -> str:
     )
 
 
-def _handoff_block(destinations: tuple[Destination, ...]) -> str:
+def _transfer_block(destinations: tuple[Destination, ...]) -> str:
     if not destinations:
         return ""
     lines = "\n".join(
-        f"- {item.label}: {item.description} (call {handoff_tool_name(item.label)})" for item in destinations
+        f"- {item.label}: {item.description} (call {transfer_tool_name(item.label)})" for item in destinations
     )
     return (
-        "# Handing the call to a person\n"
+        "# Transferring the call to a person\n"
         "You can put the caller through to the people below. Do so only when the situation matches "
         "the description, and tell the caller before you do.\n" + lines
     )
@@ -77,6 +77,6 @@ def build(agent: Agent, *, recorded: bool = False) -> str:
         PHONE_RULES,
         RECORDING_NOTE if recorded else "",
         _context_block(dict(agent.context)),
-        _handoff_block(agent.handoff),
+        _transfer_block(agent.transfer_destinations),
     ]
     return "\n\n".join(section for section in sections if section)

@@ -37,18 +37,19 @@ from app.models.telephony import PhoneNumber
 from app.models.tenancy import Tenant, User
 
 
-class CallProcess(TimestampMixin, Base):
-    """A reusable AI calling process the organisation defines itself.
+class Assistant(TimestampMixin, Base):
+    """A reusable AI calling configuration the organisation defines itself.
 
-    Purpose, script, opening line, voice, hand-offs and the answers the agent
-    must capture, written once in the portal and used by campaigns, single
-    calls and inbound numbers alike. On Vapi it is mirrored as an assistant
-    the platform creates and keeps in step; the portal is the source of truth.
+    Purpose, system prompt, opening line, voice, transfers and the structured
+    outputs the agent must collect, written once in the portal and used by
+    campaigns, single calls and inbound numbers alike. On Vapi it is mirrored
+    as a Vapi assistant the platform creates and keeps in step; the portal is
+    the source of truth.
     """
 
-    __tablename__ = "call_processes"
+    __tablename__ = "assistants"
     __table_args__ = (
-        UniqueConstraint("tenant_id", "name", name="uq_call_processes_tenant_id_name"),
+        UniqueConstraint("tenant_id", "name", name="uq_assistants_tenant_id_name"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -56,23 +57,23 @@ class CallProcess(TimestampMixin, Base):
         ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
-    #: What the process is for, in the organisation's words. Shown to people,
+    #: What the assistant is for, in the organisation's words. Shown to people,
     #: and given to the agent as the goal it is working towards.
     purpose: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     #: The agent's instructions. ``{{variable}}`` placeholders are filled from
     #: the contact at call time.
-    script: Mapped[str] = mapped_column(Text, nullable=False)
+    system_prompt: Mapped[str] = mapped_column(Text, nullable=False)
     #: Spoken first, word for word, when the call connects.
     first_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     voice_settings: Mapped[Optional[dict]] = mapped_column(JSONType, nullable=True)
-    handoff_settings: Mapped[Optional[dict]] = mapped_column(JSONType, nullable=True)
-    #: The answers the agent must capture: ``[{key, label, type, options,
-    #: description}]``. Each call stores what it captured under these keys.
-    capture_fields: Mapped[list] = mapped_column(JSONType, default=list, nullable=False)
+    transfer_settings: Mapped[Optional[dict]] = mapped_column(JSONType, nullable=True)
+    #: The answers the agent must collect: ``[{key, label, type, options,
+    #: description}]``. Each call stores what it collected under these keys.
+    structured_outputs: Mapped[list] = mapped_column(JSONType, default=list, nullable=False)
 
-    # The Vapi mirror. Null until the process has been synced to Vapi.
+    # The Vapi mirror. Null until the assistant has been synced to Vapi.
     vapi_assistant_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
-    vapi_handoff_tool_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    vapi_transfer_tool_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     vapi_structured_output_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     #: Vapi's own ``updatedAt`` after the last sync: a later one means someone
     #: changed the assistant inside Vapi.
@@ -135,19 +136,19 @@ class Campaign(TimestampMixin, Base):
     #: filtered, sorted or joined on. The shape is defined and validated once,
     #: by ``app.schemas.models.VoiceSettings``.
     voice_settings: Mapped[Optional[dict]] = mapped_column(JSONType, nullable=True)
-    #: Where the agent may hand the call to a person — PBX extensions, queues,
+    #: Where the agent may transfer the call to a person — PBX extensions, queues,
     #: numbers. Same document discipline as ``voice_settings``; shape owned by
-    #: ``app.schemas.models.HandoffSettings``. Null falls back to the
-    #: organisation default; no default means the agent cannot hand off.
-    handoff_settings: Mapped[Optional[dict]] = mapped_column(JSONType, nullable=True)
-    #: The engine-side identifier of the tool that renders ``handoff_settings``
+    #: ``app.schemas.models.TransferSettings``. Null falls back to the
+    #: organisation default; no default means the agent cannot transfer.
+    transfer_settings: Mapped[Optional[dict]] = mapped_column(JSONType, nullable=True)
+    #: The engine-side identifier of the tool that renders ``transfer_settings``
     #: on an engine that hosts the agent (Vapi's transferCall tool id). Kept so
     #: a change updates the one tool rather than creating another each time.
-    handoff_tool_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
-    #: The process the campaign's calls run. Null for a campaign configured
-    #: field by field before processes existed.
-    process_id: Mapped[Optional[int]] = mapped_column(
-        ForeignKey("call_processes.id", ondelete="RESTRICT"), nullable=True, index=True
+    transfer_tool_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    #: The assistant the campaign's calls run. Null for a campaign configured
+    #: field by field instead.
+    assistant_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("assistants.id", ondelete="RESTRICT"), nullable=True, index=True
     )
 
     # --- pacing and retry policy -------------------------------------------
@@ -347,9 +348,10 @@ class Call(TimestampMixin, Base):
     #: supplies one. Never inferred locally.
     sentiment_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     sentiment_label: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
-    #: The process the call ran, and what the agent captured for its fields.
-    process_id: Mapped[Optional[int]] = mapped_column(
-        ForeignKey("call_processes.id", ondelete="SET NULL"), nullable=True, index=True
+    #: The assistant the call ran, and what the agent collected for its
+    #: structured outputs.
+    assistant_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("assistants.id", ondelete="SET NULL"), nullable=True, index=True
     )
     answers: Mapped[Optional[dict]] = mapped_column(JSONType, nullable=True)
 

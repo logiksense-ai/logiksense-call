@@ -15,6 +15,7 @@ from typing import Any, Optional
 
 import httpx
 
+from app.core import brand
 from app.core.errors import ProviderError, ProviderNotConfiguredError
 from app.core.phone import normalise_phone
 from app.models.enums import Attestation, Provider
@@ -30,6 +31,10 @@ logger = logging.getLogger(__name__)
 
 BASE_URL = "https://api.telnyx.com/v2"
 PROVIDER_LABEL = "Telnyx"
+#: What customers call this carrier; its own name never reaches them.
+NETWORK = brand.network_name(Provider.TELNYX)
+#: The platform holds this carrier's key, so a customer can only wait or ask.
+_UNAVAILABLE = f"The {NETWORK} is unavailable right now. Try again in a few minutes, and contact support if it continues."
 
 ORDER_POLL_ATTEMPTS = 6
 ORDER_POLL_INTERVAL_SECONDS = 2.0
@@ -51,17 +56,14 @@ class TelnyxProvider:
     def __init__(self, credentials: ProviderCredentials, *, timeout: float = 30.0):
         key = (credentials.api_key or "").strip()
         if not key:
-            raise ProviderNotConfiguredError(
-                "Telnyx is not configured on this server. An administrator must "
-                "set TELNYX_API_KEY.",
-                provider=PROVIDER_LABEL,
-            )
+            logger.error("telnyx_not_configured missing=TELNYX_API_KEY")
+            raise ProviderNotConfiguredError(_UNAVAILABLE, provider=PROVIDER_LABEL)
         if not key.startswith("KEY"):
-            raise ProviderNotConfiguredError(
-                "The configured Telnyx key is not a v2 API key. Copy a key that "
-                "starts with KEY from Mission Control.",
-                provider=PROVIDER_LABEL,
+            logger.error(
+                "telnyx_misconfigured TELNYX_API_KEY is not a v2 key; copy one that "
+                "starts with KEY from Mission Control"
             )
+            raise ProviderNotConfiguredError(_UNAVAILABLE, provider=PROVIDER_LABEL)
         self._key = key
         self._timeout = timeout
 
@@ -81,14 +83,14 @@ class TelnyxProvider:
                 )
         except httpx.HTTPError as exc:
             raise ProviderError(
-                "Could not reach Telnyx. Try again shortly.",
+                f"Could not reach the {NETWORK}. Try again shortly.",
                 provider=PROVIDER_LABEL,
                 upstream=str(exc),
             ) from exc
 
         if response.status_code in (401, 403):
             raise ProviderError(
-                "Telnyx rejected the platform API key.",
+                _UNAVAILABLE,
                 provider=PROVIDER_LABEL,
                 upstream=response.text[:500],
             )
@@ -150,7 +152,7 @@ class TelnyxProvider:
         order_id = (order.get("data") or {}).get("id")
         if not order_id:
             raise ProviderError(
-                "Telnyx accepted the order but returned no order id.",
+                f"The {NETWORK} accepted the order but returned no order id.",
                 provider=PROVIDER_LABEL,
                 upstream=str(order)[:500],
             )
@@ -158,7 +160,7 @@ class TelnyxProvider:
         status = await self._await_order(order_id)
         if status != "success":
             raise ProviderError(
-                f"Telnyx did not complete the number order (status: {status}). "
+                f"The {NETWORK} did not complete the number order (status: {status}). "
                 "The number has not been charged for; try another number.",
                 provider=PROVIDER_LABEL,
                 upstream=f"order={order_id} status={status}",
@@ -167,7 +169,7 @@ class TelnyxProvider:
         owned = await self._find_owned(phone_number)
         if owned is None:
             raise ProviderError(
-                "Telnyx reported the order complete but the number is not yet "
+                f"The {NETWORK} reported the order complete but the number is not yet "
                 "in the account. It may appear shortly; do not re-order.",
                 provider=PROVIDER_LABEL,
                 upstream=f"order={order_id}",
@@ -257,13 +259,14 @@ def _number(value: Any) -> Optional[float]:
 
 
 def _readable_error(response: httpx.Response) -> str:
+    rejected = f"The {NETWORK} rejected the request"
     try:
         body = response.json()
     except ValueError:
-        return "Telnyx rejected the request."
+        return f"{rejected}."
     errors = body.get("errors") if isinstance(body, dict) else None
     if isinstance(errors, list) and errors and isinstance(errors[0], dict):
         detail = errors[0].get("detail") or errors[0].get("title")
         if detail:
-            return f"Telnyx rejected the request: {str(detail)[:300]}"
-    return "Telnyx rejected the request."
+            return f"{rejected}: {str(detail)[:300]}"
+    return f"{rejected}."

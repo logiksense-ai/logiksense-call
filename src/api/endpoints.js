@@ -86,8 +86,8 @@ export const numbers = {
   sync: (provider) => api.post('/numbers/sync', undefined, { query: { provider } }),
   connect: (id) => api.post(`/numbers/${id}/connect`),
   assign: (id, payload) => api.post(`/numbers/${id}/assign`, payload),
-  setInbound: (id, policy, processId = null) =>
-    api.post(`/numbers/${id}/inbound`, { policy, process_id: processId }),
+  setInbound: (id, policy, assistantId = null) =>
+    api.post(`/numbers/${id}/inbound`, { policy, assistant_id: assistantId }),
   setSpare: (id, isSpare) => api.post(`/numbers/${id}/spare`, undefined, { query: { is_spare: isSpare } }),
   reportComplaint: (id, note) => api.post(`/numbers/${id}/complaint`, { note }),
   refreshAttestation: (id) => api.post(`/numbers/${id}/attestation`),
@@ -178,16 +178,16 @@ export const voices = {
   models: (options) => api.get('/voices/models', options),
 };
 
-export const processes = {
-  list: (options) => api.get('/processes', options),
-  variables: (options) => api.get('/processes/variables', options),
-  get: (id, options) => api.get(`/processes/${id}`, options),
-  create: (payload) => api.post('/processes', payload),
-  update: (id, payload) => api.put(`/processes/${id}`, payload),
-  sync: (id) => api.post(`/processes/${id}/sync`),
-  remove: (id) => api.delete(`/processes/${id}`),
-  startTest: (id) => api.post(`/processes/${id}/test-session`),
-  testResult: (id, reference) => api.get(`/processes/${id}/test-session/${reference}`),
+export const assistants = {
+  list: (options) => api.get('/assistants', options),
+  variables: (options) => api.get('/assistants/variables', options),
+  get: (id, options) => api.get(`/assistants/${id}`, options),
+  create: (payload) => api.post('/assistants', payload),
+  update: (id, payload) => api.put(`/assistants/${id}`, payload),
+  sync: (id) => api.post(`/assistants/${id}/sync`),
+  remove: (id) => api.delete(`/assistants/${id}`),
+  startTest: (id) => api.post(`/assistants/${id}/test-session`),
+  testResult: (id, reference) => api.get(`/assistants/${id}/test-session/${reference}`),
 };
 
 export const telephony = {

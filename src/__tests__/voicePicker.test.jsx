@@ -53,7 +53,7 @@ const PLAIN = {
   languages: [],
 };
 
-function Harness({ provider = 'vapi', initial = null }) {
+function Harness({ provider = 'studio', initial = null }) {
   const [value, setValue] = useState(initial);
   return (
     <StrictMode>
@@ -84,11 +84,11 @@ function catalogue(voices, { supportsCustom = true } = {}) {
 describe('which voices are offered', () => {
   it('asks the server for the engine the campaign will dial through', async () => {
     catalogue([STOCK]);
-    render(<Harness provider="signalwire" />);
+    render(<Harness provider="express" />);
 
     await waitFor(() =>
       expect(voicesApi.list).toHaveBeenCalledWith(
-        expect.objectContaining({ provider: 'signalwire' }),
+        expect.objectContaining({ provider: 'express' }),
         expect.anything(),
       ),
     );
@@ -96,14 +96,14 @@ describe('which voices are offered', () => {
 
   it('explains why an engine is limited, rather than silently showing fewer voices', async () => {
     catalogue([STOCK], { supportsCustom: false });
-    render(<Harness provider="signalwire" />);
+    render(<Harness provider="express" />);
 
     expect(await screen.findByText(/stock voices only/i)).toBeInTheDocument();
   });
 
   it('says nothing about limits on an engine that has none', async () => {
     catalogue([STOCK, CLONED]);
-    render(<Harness provider="vapi" />);
+    render(<Harness provider="studio" />);
 
     await screen.findByText('Sarah');
     expect(screen.queryByText(/stock voices only/i)).not.toBeInTheDocument();
@@ -111,7 +111,7 @@ describe('which voices are offered', () => {
 
   it('marks the organisation’s own voices as its own', async () => {
     catalogue([STOCK, CLONED]);
-    render(<Harness provider="vapi" />);
+    render(<Harness provider="studio" />);
 
     const own = (await screen.findByText('Priya')).closest('button');
     expect(within(own).getByText('Yours')).toBeInTheDocument();
@@ -121,18 +121,18 @@ describe('which voices are offered', () => {
 describe('choosing a voice', () => {
   it('reports the selection to the form', async () => {
     catalogue([STOCK, CLONED]);
-    render(<Harness provider="vapi" />);
+    render(<Harness provider="studio" />);
 
     await userEvent.click(await screen.findByText('Sarah'));
 
     expect(screen.getByRole('button', { pressed: true })).toHaveTextContent('Sarah');
     // The tuning panel only appears once something is selected.
-    expect(screen.getByLabelText(/Speech model/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Voice model/i)).toBeInTheDocument();
   });
 
   it('offers no preview control for a voice with no sample', async () => {
     catalogue([CLONED]);
-    render(<Harness provider="vapi" />);
+    render(<Harness provider="studio" />);
 
     await screen.findByText('Priya');
     expect(screen.queryByRole('button', { name: /Play preview/i })).not.toBeInTheDocument();
@@ -140,7 +140,7 @@ describe('choosing a voice', () => {
 
   it('plays a sample without placing a call', async () => {
     catalogue([STOCK]);
-    render(<Harness provider="vapi" />);
+    render(<Harness provider="studio" />);
 
     await userEvent.click(await screen.findByRole('button', { name: /Play preview of Sarah/i }));
     expect(window.HTMLMediaElement.prototype.play).toHaveBeenCalled();
@@ -150,10 +150,10 @@ describe('choosing a voice', () => {
 describe('tuning follows the model', () => {
   it('offers style and speaker boost only when the model supports them', async () => {
     catalogue([STOCK]);
-    render(<Harness provider="vapi" initial={{ voice_id: STOCK.voice_id }} />);
+    render(<Harness provider="studio" initial={{ voice_id: STOCK.voice_id }} />);
 
-    await screen.findByLabelText(/Speech model/i);
-    await userEvent.selectOptions(screen.getByLabelText(/Speech model/i), FLASH.model_id);
+    await screen.findByLabelText(/Voice model/i);
+    await userEvent.selectOptions(screen.getByLabelText(/Voice model/i), FLASH.model_id);
 
     expect(await screen.findByRole('slider', { name: 'Style' })).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: /Speaker boost/i })).toBeInTheDocument();
@@ -161,10 +161,10 @@ describe('tuning follows the model', () => {
 
   it('hides them for a model that does not', async () => {
     catalogue([STOCK]);
-    render(<Harness provider="vapi" initial={{ voice_id: STOCK.voice_id }} />);
+    render(<Harness provider="studio" initial={{ voice_id: STOCK.voice_id }} />);
 
-    await screen.findByLabelText(/Speech model/i);
-    await userEvent.selectOptions(screen.getByLabelText(/Speech model/i), PLAIN.model_id);
+    await screen.findByLabelText(/Voice model/i);
+    await userEvent.selectOptions(screen.getByLabelText(/Voice model/i), PLAIN.model_id);
 
     await waitFor(() =>
       expect(screen.queryByRole('slider', { name: 'Style' })).not.toBeInTheDocument(),
@@ -176,12 +176,12 @@ describe('tuning follows the model', () => {
 
   it('clears back to the organisation default', async () => {
     catalogue([STOCK]);
-    render(<Harness provider="vapi" initial={{ voice_id: STOCK.voice_id }} />);
+    render(<Harness provider="studio" initial={{ voice_id: STOCK.voice_id }} />);
 
     await userEvent.click(await screen.findByRole('button', { name: /Clear voice/i }));
 
     await waitFor(() =>
-      expect(screen.queryByLabelText(/Speech model/i)).not.toBeInTheDocument(),
+      expect(screen.queryByLabelText(/Voice model/i)).not.toBeInTheDocument(),
     );
   });
 });
@@ -191,17 +191,17 @@ describe('failure', () => {
     voicesApi.list.mockRejectedValue(
       Object.assign(new Error('x'), { message: 'The ElevenLabs API key was rejected.' }),
     );
-    render(<Harness provider="vapi" />);
+    render(<Harness provider="studio" />);
 
     expect(
       await screen.findByText('The ElevenLabs API key was rejected.'),
     ).toBeInTheDocument();
   });
 
-  it('asks for a provider before it asks the server for anything', () => {
+  it('asks for an engine before it asks the server for anything', () => {
     render(<Harness provider="" />);
 
-    expect(screen.getByText(/Choose a voice provider first/i)).toBeInTheDocument();
+    expect(screen.getByText(/Choose a voice engine first/i)).toBeInTheDocument();
     expect(voicesApi.list).not.toHaveBeenCalled();
   });
 });

@@ -14,6 +14,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import func, or_, select
 
+from app.core import brand
 from app.core.deps import Scope
 from app.core.errors import ConflictError, NotFoundError, ProviderError, ValidationError
 from app.core.phone import normalise_phone
@@ -31,13 +32,13 @@ from app.providers.vapi import recording_url_from_call
 from app.schemas.common import Acknowledged, Page, PageParams
 from app.schemas.models import CallDetailOut, CallOut, HumanCallRequest, ManualCallRequest
 from app.services import (
+    assistants as assistant_service,
     calls as call_service,
     contacts as contact_service,
     dialer,
     human_calls,
-    processes as process_service,
     recordings,
-    handoffs as handoff_service,
+    transfers as transfer_service,
     voices as voice_service,
 )
 
@@ -380,8 +381,8 @@ async def manual_dial(data: ManualCallRequest, scope: Scope) -> CallDetailOut:
     available = configured_voice_providers(scope.db, scope.tenant_id)
     if provider not in available:
         raise ValidationError(
-            f"{provider.value} is not configured for this organisation. "
-            f"Available: {', '.join(p.value for p in available) or 'none'}."
+            f"The {brand.engine_name(provider)} is not set up for this organisation. "
+            f"Available: {', '.join(brand.engine_name(p) for p in available) or 'none'}."
         )
 
     contact = None
@@ -407,11 +408,12 @@ async def manual_dial(data: ManualCallRequest, scope: Scope) -> CallDetailOut:
     agent = _resolve_agent(scope, data, settings_row)
     if not agent.agent_id and not agent.prompt:
         raise ValidationError(
-            "No agent is configured. Create a call process and choose it, or set a default one under Settings."
+            "No assistant is configured. Create an assistant and choose it, or set a default assistant under Org settings."
         )
     if provider is Provider.VAPI and not agent.agent_id:
         raise ConflictError(
-            "That call process is not in Vapi yet. Open it under Call processes and press Sync to Vapi."
+            f"That assistant is not on the {brand.engine_name(provider)} yet. "
+            "Open it under Assistants and press Update engine."
         )
 
     caller_id = None
@@ -437,14 +439,14 @@ async def manual_dial(data: ManualCallRequest, scope: Scope) -> CallDetailOut:
         customer=contact,
         initiated_by_user_id=scope.user_id,
     )
-    call.process_id = agent.process_id
+    call.assistant_id = agent.assistant_id
 
     caller_name = (
         contact.full_name
         if contact
         else f"{data.first_name or ''} {data.last_name or ''}".strip() or None
     )
-    variables = process_service.call_variables(contact)
+    variables = assistant_service.call_variables(contact)
     if not contact:
         variables.update(
             {key: value for key, value in (("first_name", data.first_name), ("last_name", data.last_name)) if value}
@@ -481,8 +483,8 @@ def _default_provider(scope: Scope, settings_row: Optional[TenantSettings]) -> P
     available = configured_voice_providers(scope.db, scope.tenant_id)
     if not available:
         raise ValidationError(
-            "No voice provider is configured. Add a Vapi API key under Settings, "
-            "or ask an administrator to enable SignalWire."
+            "No voice engine is set up for this organisation. Connect one under "
+            "Org settings, or contact support to have one enabled."
         )
     return available[0]
 
@@ -497,5 +499,5 @@ def _resolve_agent(
         scope.tenant_id,
         prompt=data.agent_prompt,
         agent_id=data.voice_agent_id,
-        process_id=data.process_id,
+        assistant_id=data.assistant_id,
     )

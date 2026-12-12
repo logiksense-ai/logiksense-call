@@ -157,7 +157,7 @@ async def test_a_cloned_voice_is_refused_for_signalwire_with_a_usable_reason(
 
     message = str(raised.value)
     assert CLONED.name in message, "the operator should be told which voice"
-    assert "Vapi" in message, "and what they can do instead"
+    assert "Studio engine" in message, "and what they can do instead"
 
 
 @pytest.mark.asyncio
@@ -170,7 +170,7 @@ async def test_the_same_cloned_voice_is_accepted_for_vapi(db, tenant, catalogue)
 
 @pytest.mark.asyncio
 async def test_a_model_the_account_cannot_use_is_refused(db, tenant, catalogue):
-    with pytest.raises(ValidationError, match="not an ElevenLabs speech model"):
+    with pytest.raises(ValidationError, match="is not a speech model available"):
         await voice_service.validate(
             db,
             tenant.id,
@@ -247,7 +247,7 @@ def test_the_organisations_own_key_is_preferred_and_owns_its_failures(db, tenant
 
 
 def test_without_any_key_the_catalogue_says_what_to_do(db, tenant):
-    with pytest.raises(ProviderNotConfiguredError, match="Add one under Settings"):
+    with pytest.raises(ProviderNotConfiguredError, match="Add one under Org settings"):
         voice_service.client(db, tenant.id)
 
 

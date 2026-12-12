@@ -18,7 +18,7 @@ import { Badge, Button, EmptyState, ErrorState, Pagination, Spinner, Textarea } 
 /**
  * What has happened with a contact, and what people have written about them.
  *
- * The history is one list — calls, hand-offs and notes in time order — paged
+ * The history is one list — calls, transfers and notes in time order — paged
  * by the server as one list, so page two is the next slice of the timeline
  * and not three lists stitched together. Notes are data about the customer,
  * never instruction to the agent; the server never puts them in a prompt.
@@ -41,7 +41,7 @@ export function ContactHistory({ contactId }) {
       <EmptyState
         icon={FileText}
         title="Nothing yet"
-        description="Calls, hand-offs and notes will appear here as they happen."
+        description="Calls, transfers and notes will appear here as they happen."
       />
     );
   }
@@ -75,7 +75,7 @@ export function ContactHistory({ contactId }) {
 function HistoryIcon({ item }) {
   const className = 'mt-0.5 h-4 w-4 shrink-0 text-muted-foreground';
   if (item.kind === 'note') return <MessageSquare className={className} aria-hidden />;
-  if (item.kind === 'handoff') return <PhoneForwarded className={className} aria-hidden />;
+  if (item.kind === 'transfer') return <PhoneForwarded className={className} aria-hidden />;
   return item.direction === 'inbound' ? (
     <ArrowDownLeft className={className} aria-hidden />
   ) : (
@@ -92,12 +92,12 @@ function HistoryLine({ item }) {
       </>
     );
   }
-  if (item.kind === 'handoff') {
+  if (item.kind === 'transfer') {
     return (
       <p>
-        {item.transfer_by_agent ? 'The agent handed the call' : 'A colleague transferred the call'} to{' '}
+        {item.transfer_by_agent ? 'The assistant transferred the call' : 'A colleague transferred the call'} to{' '}
         <span className="font-medium">{item.transfer_target || 'a colleague'}</span>
-        {item.transfer_type === 'warm' ? ' after a briefing' : ''}.
+        {item.transfer_type === 'warm' ? ' as a warm transfer' : ''}.
       </p>
     );
   }

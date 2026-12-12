@@ -238,7 +238,7 @@ def test_the_rule_limit_holds(db, org, monkeypatch):
     monkeypatch.setattr(settings, "automation_max_rules_per_tenant", 2)
     _rule(db, org, name="one")
     _rule(db, org, name="two")
-    with pytest.raises(ValidationError, match="already has 2 rules"):
+    with pytest.raises(ValidationError, match="already has 2 automations"):
         automations.enforce_limit(db, org["tenant"].id)
 
 

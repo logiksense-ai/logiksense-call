@@ -27,8 +27,8 @@ import {
  * Three kinds of place a call can go — a colleague on the softphone, a phone
  * number, or a SIP address on the organisation's own PBX — and two ways to
  * get there: straight through (blind), or after a word with whoever answers
- * (warm: consult, then complete or cancel). The saved hand-off destinations
- * are offered as presets, so the same "Sales team" the AI would hand to is
+ * (warm: consult, then complete or cancel). The saved transfer destinations
+ * are offered as presets, so the same "Sales team" the AI would transfer to is
  * one click for a person too.
  *
  * Colleagues are listed only for supervisors, who can read the team; an
@@ -63,8 +63,8 @@ export default function TransferDialog({ open, onClose, callId, campaignId, onTr
   // Campaign destinations first — they are the more specific — then the
   // organisation's, without repeating a target that appears in both.
   const presets = dedupe([
-    ...(campaign.data?.handoff_settings?.destinations || []),
-    ...(settings.data?.handoff_settings?.destinations || []),
+    ...(campaign.data?.transfer_settings?.destinations || []),
+    ...(settings.data?.transfer_settings?.destinations || []),
   ]);
 
   const payload = () => ({

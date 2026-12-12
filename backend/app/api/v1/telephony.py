@@ -31,9 +31,12 @@ def voice_token(scope: Scope) -> VoiceTokenOut:
     so an agent could register as somebody else and receive their calls.
     """
     if not settings.twilio_voice_sdk_configured:
+        # Platform configuration, not the organisation's: the operator needs
+        # the variable names, the customer only needs to know to ask.
+        logger.error("softphone_not_configured missing Twilio Voice SDK credentials")
         raise ProviderNotConfiguredError(
-            "The browser softphone is not configured on this server. An "
-            "administrator must set the Twilio Voice SDK credentials.",
+            "The browser softphone is not available right now. Contact support "
+            "to have it enabled.",
             provider="Twilio",
         )
 

@@ -35,10 +35,10 @@ from app.models import (
     TransferType,
 )
 from app.providers import markup
-from app.providers.base import AgentHandoff, HandoffDestination, HandoffSpec, ProviderCredentials
-from app.providers.vapi import VapiProvider, _handoff_tool_payload
-from app.schemas.models import HandoffSettings, TransferRequest, validate_sip_uri
-from app.services import handoffs as handoff_service, supervision
+from app.providers.base import AgentTransfer, ProviderCredentials, TransferDestination, TransferSpec
+from app.providers.vapi import VapiProvider, _transfer_tool_payload
+from app.schemas.models import TransferRequest, TransferSettings, validate_sip_uri
+from app.services import supervision, transfers as transfer_service
 
 SALES = {
     "label": "Sales team",
@@ -81,14 +81,14 @@ def test_a_public_ip_is_accepted():
 
 
 def test_a_phone_number_destination_is_normalised_to_e164():
-    settings = HandoffSettings(destinations=[{**MANAGER, "target": "+61 491 570 156"}])
+    settings = TransferSettings(destinations=[{**MANAGER, "target": "+61 491 570 156"}])
     assert settings.destinations[0].target == "+61491570156"
 
 
 def test_two_destinations_cannot_share_a_name():
     """The model chooses a destination by its name."""
     with pytest.raises(ValueError, match="both called"):
-        HandoffSettings(destinations=[SALES, {**MANAGER, "label": "sales team"}])
+        TransferSettings(destinations=[SALES, {**MANAGER, "label": "sales team"}])
 
 
 def test_an_operator_transfer_names_exactly_one_target():
@@ -99,32 +99,32 @@ def test_an_operator_transfer_names_exactly_one_target():
 
 
 # ======================================================= per-engine ability
-def test_the_engines_disagree_about_warm_handoffs_and_say_so():
-    assert handoff_service.supports_warm_handoff(Provider.VAPI) is True
-    assert handoff_service.supports_warm_handoff(Provider.SIGNALWIRE) is False
+def test_the_engines_disagree_about_warm_transfers_and_say_so():
+    assert transfer_service.supports_warm_transfer(Provider.VAPI) is True
+    assert transfer_service.supports_warm_transfer(Provider.SIGNALWIRE) is False
 
 
 def test_a_warm_destination_is_refused_for_an_engine_that_cannot_brief():
     with pytest.raises(ValidationError) as raised:
-        handoff_service.validate(
-            provider=Provider.SIGNALWIRE, choice=HandoffSettings(destinations=[SALES, MANAGER])
+        transfer_service.validate(
+            provider=Provider.SIGNALWIRE, choice=TransferSettings(destinations=[SALES, MANAGER])
         )
     assert "Duty manager" in str(raised.value)
-    assert "Vapi" in str(raised.value)
+    assert "Studio engine" in str(raised.value)
 
 
 def test_the_same_destinations_are_accepted_for_vapi():
-    handoff_service.validate(
-        provider=Provider.VAPI, choice=HandoffSettings(destinations=[SALES, MANAGER])
+    transfer_service.validate(
+        provider=Provider.VAPI, choice=TransferSettings(destinations=[SALES, MANAGER])
     )
 
 
 # ================================================================ rendering
-def _spec(*items: dict) -> HandoffSpec:
-    parsed = HandoffSettings(destinations=list(items))
-    return HandoffSpec(
+def _spec(*items: dict) -> TransferSpec:
+    parsed = TransferSettings(destinations=list(items))
+    return TransferSpec(
         destinations=tuple(
-            HandoffDestination(
+            TransferDestination(
                 label=i.label, target=i.target, description=i.description, warm=i.warm, message=i.message
             )
             for i in parsed.destinations
@@ -133,7 +133,7 @@ def _spec(*items: dict) -> HandoffSpec:
 
 
 def test_vapi_renders_a_transfer_tool_with_one_destination_each():
-    body = _handoff_tool_payload(_spec(SALES, MANAGER))
+    body = _transfer_tool_payload(_spec(SALES, MANAGER))
 
     sip, number = body["destinations"]
     assert sip == {
@@ -157,11 +157,11 @@ def test_signalwire_renders_one_function_per_destination_carrying_its_own_transf
     reproduce a SIP address verbatim, which models do not do reliably. One
     function per destination means the model picks a name and the address is
     ours — exactly what was saved."""
-    document = markup.swml_ai_agent("Talk.", answer_first=False, handoff=_spec(SALES))
+    document = markup.swml_ai_agent("Talk.", answer_first=False, transfer=_spec(SALES))
     ai = next(step["ai"] for step in document["sections"]["main"] if "ai" in step)
 
     (function,) = ai["SWAIG"]["functions"]
-    assert function["function"] == "hand_off_to_sales_team"
+    assert function["function"] == "transfer_to_sales_team"
     assert function["description"] == SALES["description"]
     assert function["parameters"] == {"type": "object", "properties": {}}
     actions = function["data_map"]["output"]["action"]
@@ -171,7 +171,7 @@ def test_signalwire_renders_one_function_per_destination_carrying_its_own_transf
     assert actions[1] == {"stop": True}
 
 
-def test_a_document_without_a_handoff_has_no_functions():
+def test_a_document_without_a_transfer_has_no_functions():
     document = markup.swml_ai_agent("Talk.", answer_first=False)
     ai = next(step["ai"] for step in document["sections"]["main"] if "ai" in step)
     assert "SWAIG" not in ai
@@ -196,7 +196,7 @@ def tenant(db, tenant_factory, user_factory):
     return tenant
 
 
-def _campaign(db, tenant, *, provider=Provider.SIGNALWIRE, handoff=None, agent_id=None) -> Campaign:
+def _campaign(db, tenant, *, provider=Provider.SIGNALWIRE, transfer=None, agent_id=None) -> Campaign:
     campaign = Campaign(
         tenant_id=tenant.id,
         name=f"Campaign {provider.value}",
@@ -204,7 +204,7 @@ def _campaign(db, tenant, *, provider=Provider.SIGNALWIRE, handoff=None, agent_i
         status=CampaignStatus.DRAFT,
         agent_prompt="Hello.",
         voice_agent_id=agent_id,
-        handoff_settings=handoff,
+        transfer_settings=transfer,
     )
     db.add(campaign)
     db.flush()
@@ -212,40 +212,40 @@ def _campaign(db, tenant, *, provider=Provider.SIGNALWIRE, handoff=None, agent_i
 
 
 def test_a_campaigns_destinations_win_over_the_organisation_default(db, tenant):
-    db.add(TenantSettings(tenant_id=tenant.id, handoff_settings={"destinations": [MANAGER]}))
-    campaign = _campaign(db, tenant, handoff={"destinations": [SALES]})
+    db.add(TenantSettings(tenant_id=tenant.id, transfer_settings={"destinations": [MANAGER]}))
+    campaign = _campaign(db, tenant, transfer={"destinations": [SALES]})
     db.flush()
 
-    resolved = handoff_service.resolve(db, campaign)
+    resolved = transfer_service.resolve(db, campaign)
     assert [d.label for d in resolved.destinations] == ["Sales team"]
 
 
 def test_a_campaign_without_its_own_inherits_the_organisation_default(db, tenant):
-    db.add(TenantSettings(tenant_id=tenant.id, handoff_settings={"destinations": [MANAGER]}))
+    db.add(TenantSettings(tenant_id=tenant.id, transfer_settings={"destinations": [MANAGER]}))
     campaign = _campaign(db, tenant)
     db.flush()
 
-    resolved = handoff_service.resolve(db, campaign)
+    resolved = transfer_service.resolve(db, campaign)
     assert [d.label for d in resolved.destinations] == ["Duty manager"]
     assert resolved.destinations[0].warm is True
 
 
-def test_no_destinations_anywhere_means_the_agent_cannot_hand_off(db, tenant):
-    assert handoff_service.resolve(db, _campaign(db, tenant)) is None
+def test_no_destinations_anywhere_means_the_agent_cannot_transfer(db, tenant):
+    assert transfer_service.resolve(db, _campaign(db, tenant)) is None
 
 
-def test_an_unreadable_document_costs_the_handoff_not_the_dial(db, tenant):
-    campaign = _campaign(db, tenant, handoff={"destinations": [{"label": "x"}]})
-    assert handoff_service.resolve(db, campaign) is None
+def test_an_unreadable_document_costs_the_transfer_not_the_dial(db, tenant):
+    campaign = _campaign(db, tenant, transfer={"destinations": [{"label": "x"}]})
+    assert transfer_service.resolve(db, campaign) is None
 
 
-def test_the_dialer_carries_the_handoff_into_the_agent_spec(db, tenant):
+def test_the_dialer_carries_the_transfer_into_the_agent_spec(db, tenant):
     from app.services import dialer
 
-    campaign = _campaign(db, tenant, handoff={"destinations": [SALES]})
+    campaign = _campaign(db, tenant, transfer={"destinations": [SALES]})
     spec = dialer.resolve_agent(db, campaign)
-    assert spec.handoff is not None
-    assert spec.handoff.destinations[0].target == "sip:sales@pbx.example.com"
+    assert spec.transfer is not None
+    assert spec.transfer.destinations[0].target == "sip:sales@pbx.example.com"
 
 
 # ===================================================== keeping Vapi in step
@@ -257,13 +257,13 @@ class StubVapi:
         self.assistant_tool_ids = list(existing_tool_ids)
         self.counter = 0
 
-    async def ensure_handoff_tool(self, handoff, *, tool_id=None):
+    async def ensure_transfer_tool(self, transfer, *, tool_id=None):
         if tool_id and tool_id in self.tools:
-            self.tools[tool_id] = _handoff_tool_payload(handoff)
+            self.tools[tool_id] = _transfer_tool_payload(transfer)
             return tool_id
         self.counter += 1
         new_id = f"tool-{self.counter}"
-        self.tools[new_id] = _handoff_tool_payload(handoff)
+        self.tools[new_id] = _transfer_tool_payload(transfer)
         return new_id
 
     async def attach_tool(self, assistant_id, tool_id):
@@ -282,19 +282,19 @@ class StubVapi:
 @pytest.fixture
 def vapi(monkeypatch):
     stub = StubVapi(existing_tool_ids=["their-own-tool"])
-    monkeypatch.setattr(handoff_service, "get_voice_provider", lambda db, tenant_id, provider: stub)
+    monkeypatch.setattr(transfer_service, "get_voice_provider", lambda db, tenant_id, provider: stub)
     return stub
 
 
 @pytest.mark.asyncio
 async def test_saving_a_vapi_campaign_attaches_one_tool_and_updates_it_in_place(db, tenant, vapi):
-    campaign = _campaign(db, tenant, provider=Provider.VAPI, handoff={"destinations": [SALES]}, agent_id="asst-1")
+    campaign = _campaign(db, tenant, provider=Provider.VAPI, transfer={"destinations": [SALES]}, agent_id="asst-1")
 
-    first = await handoff_service.sync_engine(db, campaign)
-    campaign.handoff_settings = {"destinations": [SALES, MANAGER]}
-    second = await handoff_service.sync_engine(db, campaign)
+    first = await transfer_service.sync_engine(db, campaign)
+    campaign.transfer_settings = {"destinations": [SALES, MANAGER]}
+    second = await transfer_service.sync_engine(db, campaign)
 
-    assert first == second == campaign.handoff_tool_id
+    assert first == second == campaign.transfer_tool_id
     assert len(vapi.tools) == 1, "a change updates the tool, it does not mint another"
     assert len(vapi.tools[first]["destinations"]) == 2
     # The assistant's own tools are preserved, not replaced.
@@ -303,48 +303,48 @@ async def test_saving_a_vapi_campaign_attaches_one_tool_and_updates_it_in_place(
 
 @pytest.mark.asyncio
 async def test_clearing_the_destinations_detaches_the_tool_but_remembers_it(db, tenant, vapi):
-    campaign = _campaign(db, tenant, provider=Provider.VAPI, handoff={"destinations": [SALES]}, agent_id="asst-1")
-    tool_id = await handoff_service.sync_engine(db, campaign)
+    campaign = _campaign(db, tenant, provider=Provider.VAPI, transfer={"destinations": [SALES]}, agent_id="asst-1")
+    tool_id = await transfer_service.sync_engine(db, campaign)
 
-    campaign.handoff_settings = None
-    await handoff_service.sync_engine(db, campaign)
+    campaign.transfer_settings = None
+    await transfer_service.sync_engine(db, campaign)
 
     assert vapi.assistant_tool_ids == ["their-own-tool"]
-    assert campaign.handoff_tool_id == tool_id
+    assert campaign.transfer_tool_id == tool_id
 
 
 @pytest.mark.asyncio
 async def test_a_campaign_inheriting_the_default_uses_the_organisations_tool(db, tenant, vapi):
     settings = TenantSettings(
-        tenant_id=tenant.id, vapi_assistant_id="asst-org", handoff_settings={"destinations": [MANAGER]}
+        tenant_id=tenant.id, vapi_assistant_id="asst-org", transfer_settings={"destinations": [MANAGER]}
     )
     db.add(settings)
     campaign = _campaign(db, tenant, provider=Provider.VAPI)
     db.flush()
 
-    tool_id = await handoff_service.sync_engine(db, campaign)
+    tool_id = await transfer_service.sync_engine(db, campaign)
 
-    assert settings.handoff_tool_id == tool_id
-    assert campaign.handoff_tool_id is None
+    assert settings.transfer_tool_id == tool_id
+    assert campaign.transfer_tool_id is None
 
 
 @pytest.mark.asyncio
 async def test_signalwire_needs_nothing_ahead_of_time(db, tenant, vapi):
-    campaign = _campaign(db, tenant, provider=Provider.SIGNALWIRE, handoff={"destinations": [SALES]})
-    assert await handoff_service.sync_engine(db, campaign) is None
+    campaign = _campaign(db, tenant, provider=Provider.SIGNALWIRE, transfer={"destinations": [SALES]})
+    assert await transfer_service.sync_engine(db, campaign) is None
     assert vapi.tools == {}
 
 
 @pytest.mark.asyncio
 async def test_a_vapi_campaign_without_an_assistant_is_left_alone(db, tenant, vapi):
-    campaign = _campaign(db, tenant, provider=Provider.VAPI, handoff={"destinations": [SALES]})
-    assert await handoff_service.sync_engine(db, campaign) is None
+    campaign = _campaign(db, tenant, provider=Provider.VAPI, transfer={"destinations": [SALES]})
+    assert await transfer_service.sync_engine(db, campaign) is None
 
 
 # ================================================= what the engine reports
 def test_a_transfer_update_is_parsed_into_where_the_call_went():
     provider = VapiProvider(ProviderCredentials(api_key="k"))
-    handoff = provider.parse_transfer(
+    transfer = provider.parse_transfer(
         {
             "message": {
                 "type": "transfer-update",
@@ -357,7 +357,7 @@ def test_a_transfer_update_is_parsed_into_where_the_call_went():
             }
         }
     )
-    assert handoff == AgentHandoff(
+    assert transfer == AgentTransfer(
         provider_call_id="call-9", target="sip:sales@pbx.example.com", warm=True, label=None
     )
 
@@ -367,7 +367,7 @@ def test_other_messages_are_not_transfers():
     assert provider.parse_transfer({"message": {"type": "status-update", "call": {"id": "c"}}}) is None
 
 
-def test_an_agent_handoff_is_recorded_once_with_nobody_as_the_actor(db, tenant):
+def test_an_agent_transfer_is_recorded_once_with_nobody_as_the_actor(db, tenant):
     call = Call(
         tenant_id=tenant.id,
         provider=Provider.VAPI,
@@ -377,12 +377,12 @@ def test_an_agent_handoff_is_recorded_once_with_nobody_as_the_actor(db, tenant):
     )
     db.add(call)
     db.flush()
-    handoff = AgentHandoff(provider_call_id="call-9", target="sip:sales@pbx.example.com", warm=True)
+    transfer = AgentTransfer(provider_call_id="call-9", target="sip:sales@pbx.example.com", warm=True)
 
-    first = supervision.record_agent_handoff(db, call=call, handoff=handoff)
-    again = supervision.record_agent_handoff(db, call=call, handoff=handoff)
+    first = supervision.record_agent_transfer(db, call=call, transfer=transfer)
+    again = supervision.record_agent_transfer(db, call=call, transfer=transfer)
 
-    assert first is again, "engines redeliver webhooks; one hand-off is one row"
+    assert first is again, "engines redeliver webhooks; one transfer is one row"
     assert first.from_user_id is None
     assert first.to_sip_uri == "sip:sales@pbx.example.com"
     assert first.transfer_type is TransferType.WARM

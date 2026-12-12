@@ -37,7 +37,10 @@ logger = logging.getLogger(__name__)
 
 BASE_URL = "https://api.elevenlabs.io"
 PROVIDER_LABEL = "ElevenLabs"
+#: What customers call the catalogue; the vendor's name never reaches them.
+LIBRARY = "the voice library"
 
+_UNKNOWN_VOICE = "That voice is not in the voice library."
 #: Largest page the voices endpoint accepts. Paging at the maximum keeps the
 #: number of upstream round trips down when a catalogue is walked in full.
 MAX_PAGE_SIZE = 100
@@ -103,7 +106,7 @@ class ElevenLabsClient:
     def __init__(self, credentials: ProviderCredentials, *, timeout: float = 20.0):
         if not credentials.api_key:
             raise ProviderNotConfiguredError(
-                "No ElevenLabs API key is configured. Add one under Settings to "
+                "No ElevenLabs API key is configured. Add one under Org settings to "
                 "browse voices.",
                 provider=PROVIDER_LABEL,
             )
@@ -123,29 +126,29 @@ class ElevenLabsClient:
                 )
         except httpx.HTTPError as exc:
             raise ProviderError(
-                "Could not reach ElevenLabs. Try again shortly.",
+                f"Could not reach {LIBRARY}. Try again shortly.",
                 provider=PROVIDER_LABEL,
                 upstream=str(exc),
             ) from exc
 
         if response.status_code in (401, 403):
             raise ProviderError(
-                "The ElevenLabs API key was rejected. Check it under Settings."
+                "The ElevenLabs API key was rejected. Check it under Org settings."
                 if self._tenant_owned
-                else "The platform's ElevenLabs API key was rejected. An "
-                "administrator must check ELEVENLABS_API_KEY.",
+                else "Voices are unavailable right now. Try again in a few minutes, "
+                "and contact support if it continues.",
                 provider=PROVIDER_LABEL,
                 upstream=response.text[:500],
             )
         if response.status_code == 404:
             raise ProviderError(
-                "ElevenLabs does not recognise that voice.",
+                _UNKNOWN_VOICE,
                 provider=PROVIDER_LABEL,
                 upstream=response.text[:500],
             )
         if response.status_code == 429:
             raise ProviderError(
-                "ElevenLabs is rate limiting this account. Try again shortly.",
+                f"{LIBRARY.capitalize()} is rate limiting this account. Try again shortly.",
                 provider=PROVIDER_LABEL,
                 upstream=response.text[:500],
             )
@@ -162,7 +165,7 @@ class ElevenLabsClient:
             return response.json()
         except ValueError as exc:
             raise ProviderError(
-                "ElevenLabs returned a response that could not be read.",
+                f"{LIBRARY.capitalize()} returned a response that could not be read.",
                 provider=PROVIDER_LABEL,
                 upstream=response.text[:500],
             ) from exc
@@ -205,7 +208,7 @@ class ElevenLabsClient:
         payload = await self._request("GET", f"/v1/voices/{voice_id}")
         if not isinstance(payload, Mapping) or not payload.get("voice_id"):
             raise ProviderError(
-                "ElevenLabs does not recognise that voice.",
+                _UNKNOWN_VOICE,
                 provider=PROVIDER_LABEL,
                 upstream=str(payload)[:500],
             )
@@ -274,15 +277,16 @@ def _model(payload: Mapping[str, Any]) -> VoiceModel:
 def _readable_error(response: httpx.Response) -> str:
     """ElevenLabs reports failures as ``{"detail": {"message": ...}}`` or a
     bare string; surface the sentence rather than the envelope."""
+    rejected = f"{LIBRARY.capitalize()} rejected the request"
     try:
         body = response.json()
     except ValueError:
-        return "ElevenLabs rejected the request."
+        return f"{rejected}."
     detail = body.get("detail") if isinstance(body, Mapping) else None
     if isinstance(detail, Mapping):
         message = detail.get("message") or detail.get("status")
         if isinstance(message, str) and message.strip():
-            return f"ElevenLabs rejected the request: {message.strip()[:300]}"
+            return f"{rejected}: {message.strip()[:300]}"
     if isinstance(detail, str) and detail.strip():
-        return f"ElevenLabs rejected the request: {detail.strip()[:300]}"
-    return "ElevenLabs rejected the request."
+        return f"{rejected}: {detail.strip()[:300]}"
+    return f"{rejected}."

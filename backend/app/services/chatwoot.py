@@ -100,7 +100,7 @@ def require_config(db: Session, tenant_id: int) -> ChatwootConfig:
     if not config.is_complete:
         raise ProviderNotConfiguredError(
             "Chatwoot is not connected. Add your Chatwoot URL, account ID and "
-            "access token under Settings to use the shared inbox.",
+            "access token under Org settings to use the shared inbox.",
             provider=PROVIDER_LABEL,
         )
     return config
@@ -162,7 +162,7 @@ class ChatwootClient:
             )
         except httpx.HTTPError as exc:
             raise ProviderError(
-                "Could not reach Chatwoot. Check the URL under Settings.",
+                "Could not reach Chatwoot. Check the URL under Org settings.",
                 provider=PROVIDER_LABEL,
                 upstream=str(exc),
             ) from exc
@@ -170,7 +170,7 @@ class ChatwootClient:
         if response.status_code in (401, 403):
             raise ProviderError(
                 "Chatwoot rejected the access token. Generate a new one and save "
-                "it under Settings.",
+                "it under Org settings.",
                 provider=PROVIDER_LABEL,
                 upstream=response.text[:300],
             )

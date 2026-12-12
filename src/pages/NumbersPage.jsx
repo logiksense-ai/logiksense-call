@@ -5,7 +5,7 @@ import { cn } from '../lib/utils';
 import { auth as authApi, carriers as carriersApi, numbers as numbersApi } from '../api/endpoints';
 import { useMutation, usePagination, useQuery } from '../hooks/useApi';
 import { useAuth } from '../auth/AuthProvider';
-import ProcessSelect from '../components/processes/ProcessSelect';
+import AssistantSelect from '../components/assistants/AssistantSelect';
 import {
   Badge,
   Button,
@@ -33,7 +33,9 @@ import {
   NUMBER_STATUS_LABELS,
   NUMBER_STATUS_TONES,
   NUMBER_TYPE_LABELS,
-  PROVIDER_LABELS,
+  NETWORK,
+  NETWORK_LABELS,
+  providerLabel,
   formatCurrency,
   formatDateTime,
   formatNumber,
@@ -92,7 +94,7 @@ export default function NumbersPage() {
         <ErrorState
           error={{
             message:
-              'No telephony provider is configured on this server, so numbers cannot be bought or synced. An administrator needs to add Twilio, SignalWire or Telnyx credentials.',
+              'No phone network is connected yet, so numbers cannot be bought or synced. Contact support to have one connected.',
             isNotConfigured: true,
           }}
         />
@@ -134,7 +136,7 @@ export default function NumbersPage() {
                             taught to reach it. Saying so here is the difference
                             between a number that looks fine and a campaign that
                             fails on its first lead. */}
-                        {number.provider === 'crazytel' && !number.bridged && (
+                        {number.provider === NETWORK.AUSTRALIAN && !number.bridged && (
                           <>
                             <Badge tone="caution">Not connected</Badge>
                             {hasRole('supervisor') && (
@@ -154,7 +156,7 @@ export default function NumbersPage() {
                         )}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {labelFor(PROVIDER_LABELS, number.provider)}
+                        {providerLabel(number.provider)}
                         {number.country && ` · ${number.country}`}
                         {number.locality && ` · ${number.locality}`}
                       </p>
@@ -201,7 +203,7 @@ export default function NumbersPage() {
                     ) : number.assigned_to_user_id ? (
                       <span className="text-xs">{userName(users.data, number.assigned_to_user_id)}</span>
                     ) : number.assignment_type === 'ai' ? (
-                      <Badge tone="info">AI agents</Badge>
+                      <Badge tone="info">AI assistants</Badge>
                     ) : (
                       <span className="text-xs text-muted-foreground">Unassigned</span>
                     ),
@@ -279,12 +281,12 @@ function SyncButton({ providers, onSynced }) {
       <Select
         value={provider}
         onChange={(event) => setProvider(event.target.value)}
-        aria-label="Provider to sync"
+        aria-label="Network to sync"
         className="w-full sm:w-auto"
       >
         {providers.map((item) => (
           <option key={item} value={item}>
-            {item}
+            {providerLabel(item)}
           </option>
         ))}
       </Select>
@@ -366,8 +368,8 @@ function BuyNumberDialog({ open, onClose, providers, onPurchased }) {
   const balanceLine =
     balance.data != null ? (
       <p className="text-xs text-muted-foreground" data-testid="carrier-balance">
-        {labelFor(PROVIDER_LABELS, active)} balance {formatCurrency(balance.data)} — the carrier
-        debits the setup and monthly fees from this, not from your platform wallet.
+        {providerLabel(active)} balance {formatCurrency(balance.data)} — setup and monthly fees
+        come out of this account, not from your platform credit.
       </p>
     ) : null;
   const needsRegistration =
@@ -399,11 +401,11 @@ function BuyNumberDialog({ open, onClose, providers, onPurchased }) {
 
         {needsRegistration && (
           <Callout size="sm" tone="warning">
-              {labelFor(PROVIDER_LABELS, active)} numbers must be registered to a
+              {providerLabel(active)} numbers must be registered to a
               service address and an account holder before they can be bought —
               the address is given to emergency services. Add both under{' '}
               <Link to="/settings" className="font-medium underline">
-                Settings → Carrier
+                Org settings → Carrier
               </Link>
               .
             </Callout>
@@ -412,11 +414,11 @@ function BuyNumberDialog({ open, onClose, providers, onPurchased }) {
         {notice && <ErrorState error={{ message: notice, isNotConfigured: true }} />}
 
         <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="Provider">
+          <Field label="Network">
             <Select value={provider} onChange={(event) => { setProvider(event.target.value); setSelected(null); }}>
               {providers.map((item) => (
                 <option key={item} value={item}>
-                  {labelFor(PROVIDER_LABELS, item)}
+                  {providerLabel(item)}
                 </option>
               ))}
             </Select>
@@ -552,7 +554,7 @@ function NumberDetailDialog({ number, users = [], onClose, onChanged }) {
     onSuccess: onChanged,
   });
   const inbound = useMutation(
-    ({ policy, processId }) => numbersApi.setInbound(number.id, policy, processId ?? null),
+    ({ policy, assistantId }) => numbersApi.setInbound(number.id, policy, assistantId ?? null),
     {
     onSuccess: onChanged,
   },
@@ -594,7 +596,7 @@ function NumberDetailDialog({ number, users = [], onClose, onChanged }) {
       open={Boolean(number)}
       onClose={onClose}
       title={formatPhone(number.phone_number)}
-      description={`${number.provider}${number.country ? ` · ${number.country}` : ''}`}
+      description={`${providerLabel(number.provider)}${number.country ? ` · ${number.country}` : ''}`}
       footer={<Button variant="outline" onClick={onClose}>Close</Button>}
     >
       <div className="space-y-5">
@@ -644,7 +646,7 @@ function NumberDetailDialog({ number, users = [], onClose, onChanged }) {
               Assigned to
             </SectionLabel>
             {/* A person's number is theirs alone: it rings their device and is
-                never dialled by campaigns. "AI agents" puts it in the campaign
+                never dialled by campaigns. "AI assistants" puts it in the campaign
                 pool explicitly. Unassigned numbers are in that pool too. */}
             <Select
               value={assignmentValue(number)}
@@ -658,7 +660,7 @@ function NumberDetailDialog({ number, users = [], onClose, onChanged }) {
               aria-label="Assigned to"
             >
               <option value="">Unassigned (campaigns may dial from it)</option>
-              <option value="ai">AI agents (campaign pool)</option>
+              <option value="ai">AI assistants (campaign pool)</option>
               {assignableUsers.map((user) => (
                 <option key={user.id} value={String(user.id)}>
                   {user.full_name || user.email}
@@ -673,13 +675,15 @@ function NumberDetailDialog({ number, users = [], onClose, onChanged }) {
               value={number.inbound_policy || 'ai'}
               disabled={inbound.isPending || number.status !== 'active'}
               onChange={(event) =>
-                inbound.mutate({ policy: event.target.value, processId: number.process_id }).catch(() => {})
+                inbound.mutate({ policy: event.target.value, assistantId: number.assistant_id }).catch(() => {})
               }
               aria-label="Inbound policy"
             >
               <option value="ai" disabled={!aiCanAnswer}>
                 {INBOUND_POLICY_LABELS.ai}
-                {!aiCanAnswer ? ' — needs SignalWire or a connected Crazytel number' : ''}
+                {!aiCanAnswer
+                  ? ` — needs an ${NETWORK_LABELS[NETWORK.EXPRESS]} number or a connected ${NETWORK_LABELS[NETWORK.AUSTRALIAN]} number`
+                  : ''}
               </option>
               {(humanCalling || number.inbound_policy === 'person') && (
                 <option value="person" disabled={!number.assigned_to_user_id}>
@@ -693,14 +697,14 @@ function NumberDetailDialog({ number, users = [], onClose, onChanged }) {
             {(number.inbound_policy || 'ai') === 'ai' && aiCanAnswer && (
               <>
                 <SectionLabel className="mb-2 mt-4">
-                  The AI answers with
+                  Inbound assistant
                 </SectionLabel>
-                <ProcessSelect
-                  value={number.process_id ?? null}
+                <AssistantSelect
+                  value={number.assistant_id ?? null}
                   disabled={inbound.isPending || number.status !== 'active'}
-                  emptyLabel="The default process"
-                  ariaLabel="Inbound call process"
-                  onChange={(processId) => inbound.mutate({ policy: 'ai', processId }).catch(() => {})}
+                  emptyLabel="The default assistant"
+                  ariaLabel="Inbound assistant"
+                  onChange={(assistantId) => inbound.mutate({ policy: 'ai', assistantId }).catch(() => {})}
                 />
               </>
             )}

@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, Query, Request
 
 from sqlalchemy import func, select
 
+from app.core import brand
 from app.core.config import settings as app_settings
 from app.core.deps import AdminScope, Scope
 from app.core.errors import ValidationError
@@ -41,13 +42,13 @@ from app.schemas.models import (
     WebhookTestOut,
 )
 from app.services import (
-    processes as process_service,
+    assistants as assistant_service,
     calls as call_service,
     carriers as carrier_service,
     chatwoot as chatwoot_service,
     events,
-    handoffs as handoff_service,
     recordings,
+    transfers as transfer_service,
     voices as voice_service,
     webhooks as webhook_service,
 )
@@ -68,7 +69,7 @@ def _row(scope: Scope) -> TenantSettings:
 
 def _to_out(scope: Scope, row: TenantSettings) -> TenantSettingsOut:
     return TenantSettingsOut(
-        voice_ai_provider=row.voice_ai_provider,
+        voice_ai_provider=row.voice_ai_provider or None,
         ai_agent_prompt=row.ai_agent_prompt,
         vapi_assistant_id=row.vapi_assistant_id,
         vapi_phone_number_id=row.vapi_phone_number_id,
@@ -79,11 +80,11 @@ def _to_out(scope: Scope, row: TenantSettings) -> TenantSettingsOut:
         auto_rotation_enabled=row.auto_rotation_enabled,
         min_health_threshold=row.min_health_threshold,
         voice_settings=row.voice_settings,
-        handoff_settings=row.handoff_settings,
+        transfer_settings=row.transfer_settings,
         webhook_events=[WebhookEvent(item) for item in row.webhook_events] if row.webhook_events is not None else None,
         webhook_secret_set=bool(decrypt_secret(row.webhook_secret)),
         low_balance_threshold=row.low_balance_threshold or Decimal("0"),
-        default_process_id=row.default_process_id,
+        default_assistant_id=row.default_assistant_id,
         record_calls=row.record_calls if row.record_calls is not None else True,
         recording_disclosure=(
             recordings.DEFAULT_DISCLOSURE if row.recording_disclosure is None else row.recording_disclosure
@@ -149,7 +150,7 @@ def list_engines(scope: Scope) -> list[EngineCapabilitiesOut]:
         EngineCapabilitiesOut(
             provider=provider,
             supports_custom_voices=bool(engine.supports_custom_voices),
-            supports_warm_handoff=bool(engine.supports_warm_handoff),
+            supports_warm_transfer=bool(engine.supports_warm_transfer),
         )
         for provider, engine in VOICE_ENGINES.items()
     ]
@@ -178,7 +179,7 @@ async def update_settings(data: TenantSettingsUpdate, scope: AdminScope) -> Tena
             provider.value == "vapi" and payload.get("vapi_api_key")
         ):
             raise ValidationError(
-                f"{provider.value} is not available. Add its credentials first."
+                f"The {brand.engine_name(provider)} is not available. Add its credentials first."
             )
         row.voice_ai_provider = provider.value
 
@@ -203,25 +204,25 @@ async def update_settings(data: TenantSettingsUpdate, scope: AdminScope) -> Tena
         payload.pop("voice_settings")
         row.voice_settings = await _checked_default_voice(scope, row, data.voice_settings)
 
-    if "handoff_settings" in payload:
-        payload.pop("handoff_settings")
-        row.handoff_settings = (
-            handoff_service.validate(
-                provider=_strictest_engine(scope, row), choice=data.handoff_settings
+    if "transfer_settings" in payload:
+        payload.pop("transfer_settings")
+        row.transfer_settings = (
+            transfer_service.validate(
+                provider=_strictest_engine(scope, row), choice=data.transfer_settings
             ).model_dump(exclude_none=True)
-            if data.handoff_settings is not None
+            if data.transfer_settings is not None
             else None
         )
         scope.db.flush()
-        await handoff_service.sync_engine_for_tenant(scope.db, scope.tenant_id)
+        await transfer_service.sync_engine_for_tenant(scope.db, scope.tenant_id)
 
     default_changed = False
-    if "default_process_id" in payload:
-        process_id = payload.pop("default_process_id")
-        if process_id is not None:
-            process_service.get(scope.db, scope.tenant_id, process_id)
-        default_changed = process_id != row.default_process_id
-        row.default_process_id = process_id
+    if "default_assistant_id" in payload:
+        assistant_id = payload.pop("default_assistant_id")
+        if assistant_id is not None:
+            assistant_service.get(scope.db, scope.tenant_id, assistant_id)
+        default_changed = assistant_id != row.default_assistant_id
+        row.default_assistant_id = assistant_id
 
     if "recording_disclosure" in payload:
         wording = payload.pop("recording_disclosure")
@@ -255,7 +256,7 @@ async def update_settings(data: TenantSettingsUpdate, scope: AdminScope) -> Tena
 
     scope.commit()
     if default_changed:
-        # Numbers without a process of their own answer with the default.
+        # Numbers without an assistant of their own answer with the default.
         await carrier_service.repoint_inbound_assistants(scope.db, tenant_id=scope.tenant_id)
         scope.commit()
     logger.info(

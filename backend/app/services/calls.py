@@ -260,13 +260,16 @@ def apply_snapshot(db: Session, *, call: Call, snapshot: CallSnapshot) -> Call:
         )
 
     # Artifacts arrive progressively; never overwrite a value with an absence.
-    if snapshot.answers and call.process_id is not None:
-        from app.models.calling import CallProcess
-        from app.services import processes as process_service
+    if snapshot.answers and call.assistant_id is not None:
+        from app.models.calling import Assistant
+        from app.services import assistants as assistant_service
 
-        process = db.get(CallProcess, call.process_id)
-        if process is not None:
-            call.answers = process_service.normalise_answers(process.capture_fields or [], snapshot.answers) or call.answers
+        assistant = db.get(Assistant, call.assistant_id)
+        if assistant is not None:
+            call.answers = (
+                assistant_service.normalise_answers(assistant.structured_outputs or [], snapshot.answers)
+                or call.answers
+            )
     call.recording_url = snapshot.recording_url or call.recording_url
     call.transcript = snapshot.transcript or call.transcript
     call.summary = snapshot.summary or call.summary

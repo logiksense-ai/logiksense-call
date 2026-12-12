@@ -99,13 +99,13 @@ def device_target(user: User, device: Optional[UserDevice] = None) -> DeviceTarg
     if chosen is UserDevice.PHONE:
         if not user.phone_e164:
             raise ValidationError(
-                "Add your phone number under Settings › My device before calling from your phone."
+                "Add your phone number under Org settings › My device before calling from your phone."
             )
         return DeviceTarget(UserDevice.PHONE, user.phone_e164, whisper=True)
     if chosen is UserDevice.SIP:
         if not user.sip_uri:
             raise ValidationError(
-                "Add your desk phone's SIP address under Settings › My device first."
+                "Add your desk phone's SIP address under Org settings › My device first."
             )
         return DeviceTarget(UserDevice.SIP, user.sip_uri, whisper=True)
     return DeviceTarget(UserDevice.BROWSER, f"client:{agent_identity(user)}", whisper=False)

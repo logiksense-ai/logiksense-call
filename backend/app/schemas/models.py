@@ -21,7 +21,7 @@ from decimal import Decimal
 from enum import Enum
 from typing import Annotated, Any, Optional
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 
 from app.models.enums import (
     AccountStatus,
@@ -39,7 +39,6 @@ from app.models.enums import (
     NumberAssignment,
     NumberInboundPolicy,
     NumberStatus,
-    Provider,
     Role,
     SupervisorMode,
     SuppressionReason,
@@ -50,6 +49,7 @@ from app.models.enums import (
     WebhookEvent,
 )
 from app.core.phone import normalise_phone
+from app.core.brand import PublicProvider
 from app.core.places import zone_from_place
 from app.schemas.common import Schema
 
@@ -72,11 +72,11 @@ def validate_sip_uri(value: str) -> str:
     """Accept a plain SIP address a cloud voice engine can actually reach.
 
     Rejects parameters and headers (``;transport=``, ``?X-Header=``): they are
-    valid SIP, but a hand-off target is chosen by an operator and read by a
+    valid SIP, but a transfer target is chosen by an operator and read by a
     model, and neither should be able to smuggle signalling to the far end.
     Rejects private and loopback addresses outright — the engines placing
     these calls live on the public internet, so such a target can never
-    connect, and saying so now beats a campaign that fails on every hand-off.
+    connect, and saying so now beats a campaign that fails on every transfer.
     """
     match = _SIP_URI.match(value.strip())
     if match is None:
@@ -274,7 +274,7 @@ class ContactHistoryItemOut(Schema):
     those the kind carries. ``kind`` is what the interface switches on.
     """
 
-    kind: str  # "call" | "handoff" | "note"
+    kind: str  # "call" | "transfer" | "note"
     at: datetime
     # call
     call_id: Optional[int] = None
@@ -286,7 +286,7 @@ class ContactHistoryItemOut(Schema):
     has_recording: bool = False
     has_transcript: bool = False
     summary: Optional[str] = None
-    # handoff
+    # transfer
     transfer_type: Optional[str] = None
     transfer_target: Optional[str] = None
     transfer_by_agent: bool = False
@@ -362,19 +362,19 @@ def _at_least_one_day(value: Optional[list[int]]) -> Optional[list[int]]:
     return sorted(set(value))
 
 
-class HandoffDestination(Schema):
+class TransferDestination(Schema):
     """A person, extension or queue the agent may hand a call to.
 
     The target is a SIP URI — how a PBX extension or queue is addressed — or an
     E.164 number. Only the plain ``sip:user@host`` form is accepted: URI
     parameters and embedded headers are legitimate SIP, but here they would let
     a destination carry instructions to the far end that nobody reviewed, and
-    no PBX hand-off needs them.
+    no PBX transfer needs them.
     """
 
     label: Annotated[str, Field(min_length=1, max_length=64)]
     target: Annotated[str, Field(min_length=4, max_length=255)]
-    #: Read by the agent to decide when to hand off. Written for the model.
+    #: Read by the agent to decide when to transfer. Written for the model.
     description: Annotated[str, Field(min_length=8, max_length=500)]
     warm: bool = False
     message: Optional[Annotated[str, Field(max_length=300)]] = None
@@ -388,7 +388,7 @@ class HandoffDestination(Schema):
         parsed = normalise_phone(candidate)
         if not parsed.is_valid or not parsed.e164:
             raise ValueError(
-                "A hand-off target must be a SIP URI such as sip:2001@pbx.example.com "
+                "A transfer target must be a SIP URI such as sip:2001@pbx.example.com "
                 "or a valid phone number."
             )
         return parsed.e164
@@ -399,7 +399,7 @@ class HandoffDestination(Schema):
         return value.strip() if isinstance(value, str) else value
 
 
-class HandoffSettings(Schema):
+class TransferSettings(Schema):
     """Where an agent may hand calls to a person.
 
     One definition serves the organisation default and every campaign, so the
@@ -407,16 +407,16 @@ class HandoffSettings(Schema):
     because the engine exposes them to the model as the names it chooses by.
     """
 
-    destinations: Annotated[list[HandoffDestination], Field(min_length=1, max_length=8)]
+    destinations: Annotated[list[TransferDestination], Field(min_length=1, max_length=8)]
 
     @field_validator("destinations")
     @classmethod
-    def _distinct_labels(cls, value: list[HandoffDestination]) -> list[HandoffDestination]:
+    def _distinct_labels(cls, value: list[TransferDestination]) -> list[TransferDestination]:
         seen: set[str] = set()
         for destination in value:
             key = destination.label.lower()
             if key in seen:
-                raise ValueError(f"Two hand-off destinations are both called {destination.label!r}.")
+                raise ValueError(f"Two transfer destinations are both called {destination.label!r}.")
             seen.add(key)
         return value
 
@@ -469,9 +469,9 @@ class VoiceSettings(Schema):
         return candidate or None
 
 
-# ============================================================ call processes
-class CaptureFieldType(str, Enum):
-    """What kind of answer the agent captures for a field."""
+# ============================================================== assistants
+class StructuredOutputType(str, Enum):
+    """What kind of answer a structured output collects."""
 
     TEXT = "text"
     NUMBER = "number"
@@ -482,16 +482,16 @@ class CaptureFieldType(str, Enum):
 
 #: Keys are what rules, webhooks and exports address an answer by, so they are
 #: plain identifiers. ``summary`` is taken by the call summary itself.
-_CAPTURE_KEY = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
-_RESERVED_CAPTURE_KEYS = frozenset({"summary"})
+_STRUCTURED_OUTPUT_KEY = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+_RESERVED_STRUCTURED_OUTPUT_KEYS = frozenset({"summary"})
 
 
-class CaptureField(Schema):
-    """One answer the agent must capture on every call of a process."""
+class StructuredOutput(Schema):
+    """One answer the agent must collect on every call of an assistant."""
 
     key: Annotated[str, Field(min_length=1, max_length=40)]
     label: Annotated[str, Field(min_length=1, max_length=80)]
-    type: CaptureFieldType = CaptureFieldType.TEXT
+    type: StructuredOutputType = StructuredOutputType.TEXT
     #: The allowed answers, for a choice.
     options: list[Annotated[str, Field(min_length=1, max_length=60)]] = Field(default_factory=list, max_length=20)
     #: Read by the agent: what this answer means and how to get it.
@@ -501,62 +501,65 @@ class CaptureField(Schema):
     @classmethod
     def _key_shape(cls, value: str) -> str:
         candidate = value.strip().lower()
-        if not _CAPTURE_KEY.match(candidate):
+        if not _STRUCTURED_OUTPUT_KEY.match(candidate):
             raise ValueError(
-                "A field key starts with a letter and uses only lowercase letters, numbers and _."
+                "A structured output key starts with a letter and uses only lowercase letters, numbers and _."
             )
-        if candidate in _RESERVED_CAPTURE_KEYS:
+        if candidate in _RESERVED_STRUCTURED_OUTPUT_KEYS:
             raise ValueError(f"'{candidate}' is reserved. Choose another key.")
         return candidate
 
     @model_validator(mode="after")
-    def _options_fit_type(self) -> "CaptureField":
-        if self.type is CaptureFieldType.CHOICE and len(self.options) < 2:
+    def _options_fit_type(self) -> "StructuredOutput":
+        if self.type is StructuredOutputType.CHOICE and len(self.options) < 2:
             raise ValueError(f"'{self.label}' is a choice, so it needs at least two options.")
-        if self.type is not CaptureFieldType.CHOICE and self.options:
+        if self.type is not StructuredOutputType.CHOICE and self.options:
             self.options = []
         return self
 
 
-class CallProcessIn(Schema):
-    """A call process as the organisation writes it."""
+class AssistantIn(Schema):
+    """An assistant as the organisation writes it."""
 
     name: Annotated[str, Field(min_length=1, max_length=120)]
     purpose: Optional[Annotated[str, Field(max_length=2000)]] = None
-    script: Annotated[str, Field(min_length=20, max_length=40000)]
+    system_prompt: Annotated[str, Field(min_length=20, max_length=40000)]
     first_message: Optional[Annotated[str, Field(max_length=1000)]] = None
     voice_settings: Optional[VoiceSettings] = None
-    handoff_settings: Optional[HandoffSettings] = None
-    capture_fields: list[CaptureField] = Field(default_factory=list, max_length=20)
+    transfer_settings: Optional[TransferSettings] = None
+    structured_outputs: list[StructuredOutput] = Field(default_factory=list, max_length=20)
 
-    @field_validator("capture_fields")
+    @field_validator("structured_outputs")
     @classmethod
-    def _distinct_keys(cls, value: list[CaptureField]) -> list[CaptureField]:
+    def _distinct_keys(cls, value: list[StructuredOutput]) -> list[StructuredOutput]:
         seen: set[str] = set()
         for item in value:
             if item.key in seen:
-                raise ValueError(f"Two fields share the key '{item.key}'. Each needs its own.")
+                raise ValueError(f"Two structured outputs share the key '{item.key}'. Each needs its own.")
             seen.add(item.key)
         return value
 
 
-class CallProcessOut(CallProcessIn):
+class AssistantOut(AssistantIn):
     id: int
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
-    #: ``synced`` · ``not_synced`` (never sent, or Vapi not connected) ·
-    #: ``error`` (the last sync failed; see ``vapi_sync_error``) ·
-    #: ``changed_in_vapi`` (edited inside Vapi since the last sync).
-    vapi_status: str = "not_synced"
-    vapi_sync_error: Optional[str] = None
+    #: Where the assistant stands on the Studio engine, which keeps its own
+    #: copy: ``synced`` · ``not_synced`` (never sent, or the engine is not
+    #: connected) · ``error`` (the last sync failed; see
+    #: ``engine_sync_error``) · ``changed_in_engine`` (edited there since).
+    engine_sync_status: str = "not_synced"
+    engine_sync_error: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("engine_sync_error", "vapi_sync_error")
+    )
     #: Where it is used, so a change or a delete is made knowingly.
     campaign_count: int = 0
     number_count: int = 0
     is_default: bool = False
 
 
-class ProcessVariableOut(Schema):
-    """A placeholder a script may use, written ``{{name}}``."""
+class AssistantVariableOut(Schema):
+    """A placeholder a system prompt may use, written ``{{name}}``."""
 
     name: str
     description: str
@@ -604,9 +607,9 @@ class EngineCapabilitiesOut(Schema):
     refuse the save.
     """
 
-    provider: Provider
+    provider: PublicProvider
     supports_custom_voices: bool
-    supports_warm_handoff: bool
+    supports_warm_transfer: bool
 
 
 class VoiceModelOut(Schema):
@@ -624,15 +627,15 @@ class VoiceModelOut(Schema):
 class CampaignCreateRequest(Schema):
     name: Annotated[str, Field(min_length=1, max_length=255)]
     description: Optional[Annotated[str, Field(max_length=2000)]] = None
-    provider: Provider
-    process_id: Optional[int] = None
+    provider: PublicProvider
+    assistant_id: Optional[int] = None
     voice_agent_id: Optional[Annotated[str, Field(max_length=255)]] = None
     agent_prompt: Optional[Annotated[str, Field(max_length=20000)]] = None
     #: Omitted falls back to the organisation's default voice.
     voice_settings: Optional[VoiceSettings] = None
     #: Where the agent may hand the call to a person. Omitted falls back to the
-    #: organisation default; no default means the agent cannot hand off.
-    handoff_settings: Optional[HandoffSettings] = None
+    #: organisation default; no default means the agent cannot transfer.
+    transfer_settings: Optional[TransferSettings] = None
 
     max_concurrent_calls: Annotated[int, Field(ge=1, le=200)] = 5
     calls_per_minute: Annotated[int, Field(ge=1, le=600)] = 20
@@ -667,14 +670,14 @@ class CampaignUpdateRequest(Schema):
     #: because it had no such column.
     created_by_user_id: Optional[int] = None
     description: Optional[Annotated[str, Field(max_length=2000)]] = None
-    process_id: Optional[int] = None
+    assistant_id: Optional[int] = None
     voice_agent_id: Optional[Annotated[str, Field(max_length=255)]] = None
     agent_prompt: Optional[Annotated[str, Field(max_length=20000)]] = None
     #: Send null to clear the campaign's own voice and fall back to the
     #: organisation default; omit to leave it as it is.
     voice_settings: Optional[VoiceSettings] = None
     #: Same null-clears / omit-keeps rule as voice_settings.
-    handoff_settings: Optional[HandoffSettings] = None
+    transfer_settings: Optional[TransferSettings] = None
     max_concurrent_calls: Optional[Annotated[int, Field(ge=1, le=200)]] = None
     calls_per_minute: Optional[Annotated[int, Field(ge=1, le=600)]] = None
     max_attempts: Optional[Annotated[int, Field(ge=1, le=10)]] = None
@@ -708,16 +711,16 @@ class CampaignOut(Schema):
     status: CampaignStatus
     #: Null means the campaign cannot run until an owner is set.
     created_by_user_id: Optional[int] = None
-    provider: Provider
-    #: The call process the campaign runs. Null for a campaign configured
-    #: field by field before processes existed.
-    process_id: Optional[int] = None
+    provider: PublicProvider
+    #: The assistant the campaign runs. Null for a campaign configured
+    #: field by field instead.
+    assistant_id: Optional[int] = None
     voice_agent_id: Optional[str]
     agent_prompt: Optional[str]
     #: Null means this campaign speaks with the organisation's default voice.
     voice_settings: Optional[VoiceSettings] = None
     #: Null means the organisation default applies, if there is one.
-    handoff_settings: Optional[HandoffSettings] = None
+    transfer_settings: Optional[TransferSettings] = None
     max_concurrent_calls: int
     calls_per_minute: int
     max_attempts: int
@@ -757,7 +760,7 @@ class LeadOut(Schema):
 # =============================================================== calls
 class CallOut(Schema):
     id: int
-    provider: Provider
+    provider: PublicProvider
     provider_call_id: Optional[str]
     direction: CallDirection
     #: Whether the AI or a person spoke for the organisation.
@@ -777,8 +780,9 @@ class CallOut(Schema):
     cost_credits: Optional[Decimal]
     sentiment_score: Optional[float] = None
     sentiment_label: Optional[str] = None
-    #: The process the call ran and what the agent captured for its fields.
-    process_id: Optional[int] = None
+    #: The assistant the call ran and what the agent collected for its
+    #: structured outputs.
+    assistant_id: Optional[int] = None
     answers: Optional[dict[str, Any]] = None
     created_at: Optional[datetime] = None
 
@@ -813,9 +817,9 @@ class ManualCallRequest(Schema):
     first_name: Optional[Annotated[str, Field(max_length=255)]] = None
     last_name: Optional[Annotated[str, Field(max_length=255)]] = None
     contact_id: Optional[int] = None
-    provider: Optional[Provider] = None
-    #: The process to run; omitted uses the organisation's default process.
-    process_id: Optional[int] = None
+    provider: Optional[PublicProvider] = None
+    #: The assistant to run; omitted uses the organisation's default assistant.
+    assistant_id: Optional[int] = None
     agent_prompt: Optional[Annotated[str, Field(max_length=20000)]] = None
     voice_agent_id: Optional[Annotated[str, Field(max_length=255)]] = None
 
@@ -837,7 +841,7 @@ class NumberHealthOut(Schema):
 class NumberOut(Schema):
     id: int
     phone_number: str
-    provider: Provider
+    provider: PublicProvider
     friendly_name: Optional[str]
     locality: Optional[str]
     region: Optional[str]
@@ -861,14 +865,14 @@ class NumberOut(Schema):
     connection_issue: Optional[str] = None
     #: What answers when this number is rung.
     inbound_policy: NumberInboundPolicy = NumberInboundPolicy.AI
-    #: The process the AI runs when it answers. Null uses the default process.
-    process_id: Optional[int] = None
+    #: The assistant the AI runs when it answers. Null uses the default assistant.
+    assistant_id: Optional[int] = None
 
 
 class InboundPolicyRequest(Schema):
     policy: NumberInboundPolicy
-    #: For the AI policy: the process it runs. Null uses the default process.
-    process_id: Optional[int] = None
+    #: For the AI policy: the assistant it runs. Null uses the default assistant.
+    assistant_id: Optional[int] = None
 
 
 class AvailableNumberOut(Schema):
@@ -888,7 +892,7 @@ class AvailableNumberOut(Schema):
 class CarrierCapabilitiesOut(Schema):
     """What a carrier can be asked, so the interface offers only that."""
 
-    provider: Provider
+    provider: PublicProvider
     #: NumberSearch fields this carrier honours; the rest are not rendered.
     search_filters: list[str]
     #: True when a service address and account holder must exist first.
@@ -973,7 +977,7 @@ class CarrierRegistrationSelect(Schema):
 
 
 class PurchaseNumberRequest(Schema):
-    provider: Provider
+    provider: PublicProvider
     phone_number: Annotated[str, Field(max_length=32)]
     assign_to_user_id: Optional[int] = None
 
@@ -992,7 +996,7 @@ class AssignNumberRequest(Schema):
     @model_validator(mode="after")
     def _coherent(self) -> "AssignNumberRequest":
         if self.user_id is not None and self.assignment is NumberAssignment.AI:
-            raise ValueError("A number is assigned to a person or to AI agents, not both.")
+            raise ValueError("A number is assigned to a person or to the assistant, not both.")
         if self.user_id is not None:
             self.assignment = NumberAssignment.AGENT
         return self
@@ -1087,7 +1091,8 @@ class TransactionOut(Schema):
 class TenantSettingsOut(Schema):
     """Credentials come back masked and are never returned in full."""
 
-    voice_ai_provider: str
+    #: Unset until the organisation chooses one.
+    voice_ai_provider: Optional[PublicProvider] = None
     ai_agent_prompt: str
     vapi_assistant_id: str
     vapi_phone_number_id: str
@@ -1100,15 +1105,15 @@ class TenantSettingsOut(Schema):
     #: The organisation-wide default voice, used by any campaign that does not
     #: choose its own.
     voice_settings: Optional[VoiceSettings] = None
-    #: The organisation-wide hand-off destinations, likewise.
-    handoff_settings: Optional[HandoffSettings] = None
+    #: The organisation-wide transfer destinations, likewise.
+    transfer_settings: Optional[TransferSettings] = None
     #: Events the organisation's webhook receives. Null means every event.
     webhook_events: Optional[list[WebhookEvent]] = None
     #: True once a webhook secret is stored; the value itself is never returned.
     webhook_secret_set: bool = False
     low_balance_threshold: Decimal = Decimal("0")
-    #: The process used wherever none is chosen.
-    default_process_id: Optional[int] = None
+    #: The assistant used wherever none is chosen.
+    default_assistant_id: Optional[int] = None
     #: Calls on the built-in engine are recorded.
     record_calls: bool = True
     #: What the agent says about recording after its greeting; the standard
@@ -1139,15 +1144,15 @@ class TenantSettingsOut(Schema):
 
     #: Which providers this deployment can actually offer, so the UI does not
     #: present a tab that can only ever return a configuration error.
-    available_voice_providers: list[Provider] = Field(default_factory=list)
-    available_number_providers: list[Provider] = Field(default_factory=list)
+    available_voice_providers: list[PublicProvider] = Field(default_factory=list)
+    available_number_providers: list[PublicProvider] = Field(default_factory=list)
     #: True when provider callbacks can reach this deployment. When false,
     #: transcripts and call outcomes will not arrive on their own.
     webhooks_reachable: bool = False
 
 
 class TenantSettingsUpdate(Schema):
-    voice_ai_provider: Optional[Provider] = None
+    voice_ai_provider: Optional[PublicProvider] = None
     ai_agent_prompt: Optional[Annotated[str, Field(max_length=20000)]] = None
     vapi_assistant_id: Optional[Annotated[str, Field(max_length=255)]] = None
     vapi_phone_number_id: Optional[Annotated[str, Field(max_length=255)]] = None
@@ -1159,13 +1164,13 @@ class TenantSettingsUpdate(Schema):
     min_health_threshold: Optional[Annotated[int, Field(ge=0, le=100)]] = None
     #: Send null to clear the organisation default voice.
     voice_settings: Optional[VoiceSettings] = None
-    #: Send null to clear the organisation hand-off destinations.
-    handoff_settings: Optional[HandoffSettings] = None
+    #: Send null to clear the organisation transfer destinations.
+    transfer_settings: Optional[TransferSettings] = None
     #: Which events to send. Null (or omitted when never set) means all.
     webhook_events: Optional[list[WebhookEvent]] = None
     low_balance_threshold: Optional[Annotated[Decimal, Field(ge=0, le=1_000_000)]] = None
     #: Send null to clear it.
-    default_process_id: Optional[int] = None
+    default_assistant_id: Optional[int] = None
     record_calls: Optional[bool] = None
     #: Send null for the standard wording, "" for no announcement.
     recording_disclosure: Optional[Annotated[str, Field(max_length=300)]] = None

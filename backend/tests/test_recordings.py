@@ -91,8 +91,8 @@ def _finished(egress_id: str, status=lk.EgressStatus.EGRESS_COMPLETE) -> lk.Webh
 
 
 async def _answered_call(api, recorder):
-    tenant, owner, number, process, _trunk = _world(api.db)
-    call = await _place(api.db, tenant, owner, number, process, first_name="Mia")
+    tenant, owner, number, assistant, _trunk = _world(api.db)
+    call = await _place(api.db, tenant, owner, number, assistant, first_name="Mia")
     reference = call.provider_call_id
     assert _report(api.client, reference, {"type": "answered", "at": datetime.now(timezone.utc).isoformat()}).status_code == 200
     return tenant, owner, call, reference
@@ -100,8 +100,8 @@ async def _answered_call(api, recorder):
 
 # ------------------------------------------------------------- policy
 async def test_a_call_carries_the_standard_announcement_unless_the_organisation_words_its_own(api, dispatched):  # noqa: F811
-    tenant, owner, number, process, _trunk = _world(api.db)
-    call = await _place(api.db, tenant, owner, number, process)
+    tenant, owner, number, assistant, _trunk = _world(api.db)
+    call = await _place(api.db, tenant, owner, number, assistant)
     session = api.db.query(RuntimeSession).filter_by(reference=call.provider_call_id).one()
     assert session.config["recording"] == {"disclosure": recordings.DEFAULT_DISCLOSURE}
 
@@ -122,8 +122,8 @@ def test_nothing_is_recorded_without_a_store(api, monkeypatch):
 
 
 def test_a_browser_test_is_never_recorded(api):
-    tenant, owner, _number, process, _trunk = _world(api.db)
-    session = runtime_sessions.open_test(api.db, process=process, user=owner)
+    tenant, owner, _number, assistant, _trunk = _world(api.db)
+    session = runtime_sessions.open_test(api.db, assistant=assistant, user=owner)
     assert "recording" not in session.config
 
 
@@ -150,8 +150,8 @@ async def test_a_recorder_that_will_not_start_costs_the_recording_not_the_call(a
         raise ProviderError("no recorder", provider="Voice engine")
 
     monkeypatch.setattr(livekit_server, "start_recording", _refuse)
-    tenant, owner, number, process, _trunk = _world(api.db)
-    call = await _place(api.db, tenant, owner, number, process)
+    tenant, owner, number, assistant, _trunk = _world(api.db)
+    call = await _place(api.db, tenant, owner, number, assistant)
     response = _report(api.client, call.provider_call_id, {"type": "answered", "at": datetime.now(timezone.utc).isoformat()})
     assert response.status_code == 200
     api.db.refresh(call)

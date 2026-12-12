@@ -26,7 +26,7 @@ from app.models import (
     TenantSettings,
 )
 from app.providers.base import NumberRegistration, NumberSearch, ProviderCredentials
-from app.providers.crazytel import CrazytelProvider, generate_trunk_password
+from app.providers.crazytel import _REJECTED, CrazytelProvider, generate_trunk_password
 from app.services import carriers as carrier_service
 
 REGISTRATION = NumberRegistration(address_id="addr-1", person_id="person-1")
@@ -193,21 +193,25 @@ async def test_a_caller_id_the_carrier_declines_says_where_to_verify_it():
     """Found live: the verified-caller-ID listing does not include DIDs bought
     on the account, yet the carrier's own rule is that a purchased number is
     verified. So the carrier decides, not a pre-check here — and when it does
-    decline, the failure names the portal rather than echoing the raw error,
-    because their API has no endpoint for verification."""
+    decline, the failure says what to use instead, in the product's words:
+    the carrier's name never reaches the customer."""
     def declined(**_kwargs):
         raise ProviderError(
-            "Crazytel rejected the request: Caller ID is not verified",
+            f"{_REJECTED}: Caller ID is not verified",
             provider="Crazytel",
             upstream='{"detail":"Caller ID is not verified"}',
         )
 
     carrier = FakeCarrier({("POST", "/v1/sip-trunks/"): declined})
 
-    with pytest.raises(ValidationError, match="Crazytel portal"):
+    with pytest.raises(ValidationError, match="use one of those as the caller ID") as raised:
         await carrier.create_trunk(
             caller_id_number="+61491570156", description="test", password="Abcdef123456"
         )
+    message = str(raised.value)
+    assert message.startswith("The Australian network will not use +61491570156 as a caller ID")
+    assert "(Caller ID is not verified)" in message
+    assert "crazytel" not in message.lower()
     # No request was spent asking for the verified list first.
     assert [path for _, path, _ in carrier.calls] == ["/v1/sip-trunks/"]
 

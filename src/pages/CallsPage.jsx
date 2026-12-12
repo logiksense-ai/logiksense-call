@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Ban, Download, PhoneCall, RefreshCw, Search } from 'lucide-react';
 import { recordingDownloadUrl, resolveApiUrl } from '../api/client';
-import { calls as callsApi, processes as processesApi } from '../api/endpoints';
+import { calls as callsApi, assistants as assistantsApi } from '../api/endpoints';
 import { useDebounced, useMutation, usePagination, useQuery } from '../hooks/useApi';
 import {
   Badge,
@@ -25,12 +25,12 @@ import {
   OUTCOME_TONES,
   formatCurrency,
   formatDateTime,
+  providerLabel,
   formatDuration,
   formatNumber,
   formatPhone,
   CALL_DIRECTION_LABELS,
   CALL_KIND_LABELS,
-  PROVIDER_LABELS,
   SENTIMENT_LABELS,
   labelFor,
 } from '../lib/format';
@@ -293,7 +293,7 @@ export function CallDetailPage() {
               isPending={sync.isPending}
               onClick={() => sync.mutate().catch(() => {})}
             >
-              <RefreshCw className="h-4 w-4" aria-hidden /> Refresh from provider
+              <RefreshCw className="h-4 w-4" aria-hidden /> Refresh call
             </Button>
             {isLive && (
               <Button
@@ -335,7 +335,7 @@ export function CallDetailPage() {
           }
           hint={
             call.sentiment_label || call.sentiment_score != null
-              ? 'Reported by the voice provider'
+              ? 'Detected from the conversation'
               : 'Not reported for this call'
           }
         />
@@ -345,7 +345,7 @@ export function CallDetailPage() {
         <Card className="lg:col-span-2">
           <CardHeader
             title="Transcript"
-            description="As supplied by the voice provider once the call ended."
+            description="Available once the call ends."
           />
           <div className="p-4 sm:p-5">
             {call.transcript ? (
@@ -356,7 +356,7 @@ export function CallDetailPage() {
                 description={
                   isLive
                     ? 'The transcript arrives when the call ends.'
-                    : 'The provider did not supply one for this call. If callbacks are not configured, use Refresh from provider.'
+                    : 'None was recorded for this call. If call events are not reaching this server, use Refresh call.'
                 }
               />
             )}
@@ -371,7 +371,7 @@ export function CallDetailPage() {
             </Card>
           )}
 
-          {call.process_id && <CallAnswers call={call} />}
+          {call.assistant_id && <CallAnswers call={call} />}
 
           {call.recording_url && (
             <Card>
@@ -395,7 +395,7 @@ export function CallDetailPage() {
           <Card>
             <CardHeader title="Details" />
             <dl className="divide-y divide-border text-sm">
-              <Detail label="Provider" value={labelFor(PROVIDER_LABELS, call.provider)} />
+              <Detail label="Engine" value={providerLabel(call.provider)} />
               <Detail label="Direction" value={labelFor(CALL_DIRECTION_LABELS, call.direction)} />
               <Detail
                 label="Caller ID"
@@ -431,13 +431,13 @@ function Detail({ label, value }) {
   );
 }
 
-/** What the agent found out, labelled as the call's process names it. */
+/** The call's structured outputs, labelled as its assistant names them. */
 function CallAnswers({ call }) {
-  const process = useQuery(({ signal }) => processesApi.get(call.process_id, { signal }), {
-    deps: [call.process_id],
+  const assistant = useQuery(({ signal }) => assistantsApi.get(call.assistant_id, { signal }), {
+    deps: [call.assistant_id],
   });
-  const fields = process.data?.capture_fields || [];
-  if (!fields.length) return null;
+  const outputs = assistant.data?.structured_outputs || [];
+  if (!outputs.length) return null;
 
   const show = (value) => {
     if (value === null || value === undefined) return 'Not given';
@@ -448,13 +448,13 @@ function CallAnswers({ call }) {
 
   return (
     <Card>
-      <CardHeader title="What the agent found out" description={process.data?.name} />
+      <CardHeader title="Structured outputs" description={assistant.data?.name} />
       <dl className="divide-y divide-border px-4 pb-4 text-sm sm:px-5">
-        {fields.map((field) => (
-          <div key={field.key} className="flex justify-between gap-4 py-2">
-            <dt className="text-muted-foreground">{field.label}</dt>
-            <dd className={call.answers?.[field.key] == null ? 'text-muted-foreground' : 'font-medium'}>
-              {call.answers ? show(call.answers[field.key]) : 'Arrives when the call ends'}
+        {outputs.map((output) => (
+          <div key={output.key} className="flex justify-between gap-4 py-2">
+            <dt className="text-muted-foreground">{output.label}</dt>
+            <dd className={call.answers?.[output.key] == null ? 'text-muted-foreground' : 'font-medium'}>
+              {call.answers ? show(call.answers[output.key]) : 'Arrives when the call ends'}
             </dd>
           </div>
         ))}

@@ -87,20 +87,21 @@ def fields_for(schema: type[BaseModel], *, prefix: str = "", depth: int = 0) -> 
     return out
 
 
-#: How a call process's answer types read in the rules field list.
+#: How a structured output's answer types read in the rules field list.
 _ANSWER_FIELD_TYPES = {"yes_no": "boolean", "number": "number"}
 
 
 def answer_fields(db: Session, tenant_id: int) -> list[dict]:
-    """The answers this organisation's processes capture, as rule fields.
+    """The answers this organisation's assistants collect, as rule fields.
 
-    A field of the same key in several processes is listed once: a rule on
-    ``answers.promised_to_pay`` applies to whichever process captured it.
+    A structured output of the same key in several assistants is listed once:
+    a rule on ``answers.promised_to_pay`` applies to whichever assistant
+    collected it.
     """
-    from app.models.calling import CallProcess
+    from app.models.calling import Assistant
 
     seen: dict[str, dict] = {}
-    for fields in db.execute(select(CallProcess.capture_fields).where(CallProcess.tenant_id == tenant_id)).scalars():
+    for fields in db.execute(select(Assistant.structured_outputs).where(Assistant.tenant_id == tenant_id)).scalars():
         for item in fields or []:
             path = f"answers.{item['key']}"
             seen.setdefault(path, {"path": path, "type": _ANSWER_FIELD_TYPES.get(item.get("type"), "string")})
@@ -110,8 +111,8 @@ def answer_fields(db: Session, tenant_id: int) -> list[dict]:
 def catalogue(db: Optional[Session] = None, tenant_id: Optional[int] = None) -> list[dict]:
     """Every event, with the fields a rule may test and the actions that fit.
 
-    With an organisation, a completed call also offers the answers its call
-    processes capture, so a rule can act on what the customer said.
+    With an organisation, a completed call also offers the answers its
+    assistants collect, so a rule can act on what the customer said.
     """
     from app.services.events import EVENT_CONTACT_FIELD, EVENT_DATA_SCHEMAS, EVENT_DESCRIPTIONS
 
@@ -282,7 +283,7 @@ def apply(db: Session, *, rule: AutomationRule, data: Mapping[str, Any], deliver
             tenant_id=rule.tenant_id,
             phone=customer.phone_e164,
             reason=SuppressionReason(rule.action_params.get("reason", SuppressionReason.MANUAL.value)),
-            note=f"By rule: {rule.name}",
+            note=f"By automation: {rule.name}",
         )
         return f"Added {customer.phone_e164} to the do-not-call list."
 
@@ -341,6 +342,6 @@ def count_for(db: Session, tenant_id: int) -> int:
 def enforce_limit(db: Session, tenant_id: int) -> None:
     if count_for(db, tenant_id) >= settings.automation_max_rules_per_tenant:
         raise ValidationError(
-            f"This organisation already has {settings.automation_max_rules_per_tenant} rules. "
+            f"This organisation already has {settings.automation_max_rules_per_tenant} automations. "
             "Remove one before adding another."
         )

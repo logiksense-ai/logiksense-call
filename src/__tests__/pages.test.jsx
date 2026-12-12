@@ -18,7 +18,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  */
 
 vi.mock('../api/endpoints', () => ({
-  processes: { list: vi.fn().mockResolvedValue([]), get: vi.fn(), variables: vi.fn().mockResolvedValue([]) },
+  assistants: { list: vi.fn().mockResolvedValue([]), get: vi.fn(), variables: vi.fn().mockResolvedValue([]) },
   auth: { me: vi.fn(), updateMe: vi.fn(), listUsers: vi.fn() },
   contacts: { list: vi.fn(), get: vi.fn(), create: vi.fn(), import: vi.fn(), remove: vi.fn() },
   suppressions: { list: vi.fn(), add: vi.fn(), remove: vi.fn() },
@@ -388,7 +388,7 @@ describe('list screens render and report their state', () => {
   });
 
   it('numbers: an unscored number shows no score rather than 100', async () => {
-    endpoints.numbers.providers.mockResolvedValue(['twilio']);
+    endpoints.numbers.providers.mockResolvedValue(['international']);
     endpoints.numbers.list.mockResolvedValue({
       ...emptyPage,
       total: 1,
@@ -396,7 +396,7 @@ describe('list screens render and report their state', () => {
         {
           id: 1,
           phone_number: '+61355508340',
-          provider: 'twilio',
+          provider: 'international',
           country: 'AU',
           status: 'active',
           is_spare: false,
@@ -430,7 +430,7 @@ describe('list screens render and report their state', () => {
 // ============================================================ voice settings
 describe('organisation voice settings', () => {
   const baseSettings = {
-    voice_ai_provider: 'signalwire',
+    voice_ai_provider: 'express',
     ai_agent_prompt: '',
     vapi_assistant_id: '',
     vapi_phone_number_id: '',
@@ -445,7 +445,7 @@ describe('organisation voice settings', () => {
     crm_api_key_masked: '',
     chatwoot_access_token_masked: '',
     elevenlabs_api_key_masked: '',
-    available_voice_providers: ['signalwire'],
+    available_voice_providers: ['express'],
     available_number_providers: [],
     webhooks_reachable: false,
     voice_catalogue_available: false,
@@ -489,7 +489,7 @@ describe('organisation voice settings', () => {
 
     await waitFor(() =>
       expect(endpoints.voices.list).toHaveBeenCalledWith(
-        expect.objectContaining({ provider: 'signalwire' }),
+        expect.objectContaining({ provider: 'express' }),
         expect.anything(),
       ),
     );
@@ -499,7 +499,7 @@ describe('organisation voice settings', () => {
 // ============================================================ shared inbox
 describe('shared inbox settings', () => {
   const settingsWith = (overrides) => ({
-    voice_ai_provider: 'signalwire',
+    voice_ai_provider: 'express',
     ai_agent_prompt: '',
     vapi_assistant_id: '',
     vapi_phone_number_id: '',
@@ -516,7 +516,7 @@ describe('shared inbox settings', () => {
     chatwoot_webhook_secret_set: false,
     chatwoot_webhook_url: '',
     elevenlabs_api_key_masked: '',
-    available_voice_providers: ['signalwire'],
+    available_voice_providers: ['express'],
     available_number_providers: [],
     webhooks_reachable: true,
     voice_catalogue_available: false,
@@ -553,10 +553,10 @@ describe('shared inbox settings', () => {
 // ============================================================ my device
 describe('my device', () => {
   const settings = {
-    voice_ai_provider: 'signalwire', ai_agent_prompt: '', vapi_assistant_id: '', vapi_phone_number_id: '',
+    voice_ai_provider: 'express', ai_agent_prompt: '', vapi_assistant_id: '', vapi_phone_number_id: '',
     crm_endpoint: '', webhook_url: '', chatwoot_url: '', chatwoot_account_id: '', auto_rotation_enabled: true,
     min_health_threshold: 40, voice_settings: null, vapi_api_key_masked: '', crm_api_key_masked: '',
-    chatwoot_access_token_masked: '', elevenlabs_api_key_masked: '', available_voice_providers: ['signalwire'],
+    chatwoot_access_token_masked: '', elevenlabs_api_key_masked: '', available_voice_providers: ['express'],
     available_number_providers: [], webhooks_reachable: true, voice_catalogue_available: false,
   };
 

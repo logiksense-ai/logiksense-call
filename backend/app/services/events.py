@@ -36,7 +36,7 @@ PAYLOAD_VERSION = 1
 #: the docs and the test message read from.
 EVENT_DESCRIPTIONS: dict[WebhookEvent, str] = {
     WebhookEvent.CALL_COMPLETED: "A call ended and its outcome is known.",
-    WebhookEvent.CALL_HANDED_OFF: "A call was handed to a person, by the agent or a colleague.",
+    WebhookEvent.CALL_TRANSFERRED: "A call was transferred to a person, by the assistant or a colleague.",
     WebhookEvent.CAMPAIGN_STARTED: "A campaign began dialling.",
     WebhookEvent.CAMPAIGN_PAUSED: "A campaign was paused.",
     WebhookEvent.CAMPAIGN_COMPLETED: "A campaign has no leads left to dial.",
@@ -44,11 +44,11 @@ EVENT_DESCRIPTIONS: dict[WebhookEvent, str] = {
     WebhookEvent.CONTACTS_IMPORTED: "A contact list was imported.",
     WebhookEvent.NUMBER_ROTATED: "A caller ID was retired and replaced.",
     WebhookEvent.WALLET_LOW: "The organisation's balance fell to its low-balance threshold.",
-    WebhookEvent.WEBHOOK_TEST: "A test sent from Settings to prove the endpoint.",
+    WebhookEvent.WEBHOOK_TEST: "A test sent from Org settings to prove the endpoint.",
 }
 
 
-class HandoffEventData(BaseModel):
+class TransferEventData(BaseModel):
     call_id: int
     contact_id: Optional[int] = None
     campaign_id: Optional[int] = None
@@ -96,7 +96,7 @@ def _api_schema(name: str):
 #: editor offers as testable fields.
 EVENT_DATA_SCHEMAS: dict[WebhookEvent, Any] = {
     WebhookEvent.CALL_COMPLETED: _api_schema("CallOut"),
-    WebhookEvent.CALL_HANDED_OFF: HandoffEventData,
+    WebhookEvent.CALL_TRANSFERRED: TransferEventData,
     WebhookEvent.CAMPAIGN_STARTED: _api_schema("CampaignOut"),
     WebhookEvent.CAMPAIGN_PAUSED: _api_schema("CampaignOut"),
     WebhookEvent.CAMPAIGN_COMPLETED: _api_schema("CampaignOut"),
@@ -110,7 +110,7 @@ EVENT_DATA_SCHEMAS: dict[WebhookEvent, Any] = {
 #: contact action acts on. Absent means the event is not about one contact.
 EVENT_CONTACT_FIELD: dict[WebhookEvent, str] = {
     WebhookEvent.CALL_COMPLETED: "customer_id",
-    WebhookEvent.CALL_HANDED_OFF: "contact_id",
+    WebhookEvent.CALL_TRANSFERRED: "contact_id",
     WebhookEvent.CONTACT_CREATED: "id",
 }
 

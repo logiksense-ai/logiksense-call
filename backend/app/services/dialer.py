@@ -53,12 +53,12 @@ from app.models.tenancy import TenantSettings
 from app.providers.base import AgentSpec
 from app.schemas.models import CampaignOut
 from app.services import (
-    calling_law,
-    processes as process_service,
+    assistants as assistant_service,
     billing,
+    calling_law,
     calls as call_service,
     events,
-    handoffs as handoff_service,
+    transfers as transfer_service,
     voices as voice_service,
 )
 
@@ -92,7 +92,7 @@ class SkipReason:
         "law allows for this contact."
     )
     NO_CALLER_ID = "No healthy caller ID is available for this destination."
-    NO_AGENT = "The campaign has no agent configured."
+    NO_AGENT = "The campaign has no assistant configured."
     NO_CALLING_DAYS = (
         "The campaign has no calling days selected, so no contact can be called."
     )
@@ -494,20 +494,20 @@ def resolve_tenant_agent(
     *,
     prompt: Optional[str] = None,
     agent_id: Optional[str] = None,
-    process_id: Optional[int] = None,
+    assistant_id: Optional[int] = None,
 ) -> AgentSpec:
     """The agent for a call outside a campaign: a single call or an inbound one.
 
-    In order: the process chosen for it; a prompt or assistant given
-    explicitly; the organisation's default process; and last, the prompt and
-    assistant entered under Settings before processes existed. One resolver
+    In order: the assistant chosen for it; a prompt or Vapi assistant given
+    explicitly; the organisation's default assistant; and last, the prompt and
+    Vapi assistant entered under Settings. One resolver
     for every way a call can start, so an inbound caller meets the same agent
     as an outbound one.
     """
-    if process_id is not None or not ((prompt or "").strip() or (agent_id or "").strip()):
-        process = process_service.resolve(db, tenant_id, process_id=process_id)
-        if process is not None:
-            return process_service.agent_for(db, process)
+    if assistant_id is not None or not ((prompt or "").strip() or (agent_id or "").strip()):
+        assistant = assistant_service.resolve(db, tenant_id, assistant_id=assistant_id)
+        if assistant is not None:
+            return assistant_service.agent_for(db, assistant)
 
     settings_row = db.execute(
         select(TenantSettings).where(TenantSettings.tenant_id == tenant_id)
@@ -525,31 +525,31 @@ def resolve_tenant_agent(
         agent_id=resolved_agent_id,
         prompt=resolved_prompt or None,
         voice=voice_service.resolve_for_tenant(db, tenant_id),
-        handoff=handoff_service.resolve_for_tenant(db, tenant_id),
+        transfer=transfer_service.resolve_for_tenant(db, tenant_id),
     )
 
 
 def resolve_agent(db: Session, campaign: Campaign) -> AgentSpec:
     """What should answer a campaign's calls.
 
-    The campaign's process; else, for a campaign configured field by field
-    before processes existed, those fields over the organisation's agent.
+    The campaign's assistant; else, for a campaign configured field by
+    field, those fields over the organisation's agent.
     """
-    if campaign.process_id is not None:
-        return process_service.agent_for(db, process_service.get(db, campaign.tenant_id, campaign.process_id))
+    if campaign.assistant_id is not None:
+        return assistant_service.agent_for(db, assistant_service.get(db, campaign.tenant_id, campaign.assistant_id))
     configured_by_hand = any(
-        (campaign.agent_prompt, campaign.voice_agent_id, campaign.voice_settings, campaign.handoff_settings)
+        (campaign.agent_prompt, campaign.voice_agent_id, campaign.voice_settings, campaign.transfer_settings)
     )
     if not configured_by_hand:
         return resolve_tenant_agent(db, campaign.tenant_id)
     base = resolve_tenant_agent(
         db, campaign.tenant_id, prompt=campaign.agent_prompt, agent_id=campaign.voice_agent_id
     )
-    # The campaign's own voice and hand-offs win where it has them.
+    # The campaign's own voice and transfers win where it has them.
     return replace(
         base,
         voice=voice_service.resolve(db, campaign),
-        handoff=handoff_service.resolve(db, campaign),
+        transfer=transfer_service.resolve(db, campaign),
     )
 
 
@@ -615,7 +615,7 @@ async def dial_lead(db: Session, *, lead: CampaignLead, campaign: Campaign) -> b
         return False
 
     agent = resolve_agent(db, campaign)
-    # A Vapi call runs a hosted assistant; a process not yet synced to Vapi has
+    # A Vapi call runs a hosted assistant; an assistant not yet synced to Vapi has
     # none, and dialling would only fail at the engine.
     needs_assistant = campaign.provider is Provider.VAPI
     if (needs_assistant and not agent.agent_id) or (not agent.agent_id and not agent.prompt):
@@ -670,7 +670,7 @@ async def dial_lead(db: Session, *, lead: CampaignLead, campaign: Campaign) -> b
         lead=lead,
         initiated_by_user_id=placed_by_user_id,
     )
-    call.process_id = agent.process_id
+    call.assistant_id = agent.assistant_id
 
     lead.attempt_count += 1
     lead.last_attempt_at = datetime.now(timezone.utc)
@@ -684,7 +684,7 @@ async def dial_lead(db: Session, *, lead: CampaignLead, campaign: Campaign) -> b
             # the spec by hand is how a field added to it later gets silently
             # dropped — which is exactly what happened to the campaign's chosen
             # voice: resolve_agent set it and this call threw it away.
-            agent=replace(agent, context=process_service.call_variables(customer, campaign=campaign)),
+            agent=replace(agent, context=assistant_service.call_variables(customer, campaign=campaign)),
             placed_by_user_id=placed_by_user_id,
             from_number_id_override=provider_number_id(db, campaign, caller_id),
             caller_name=customer.full_name or None,

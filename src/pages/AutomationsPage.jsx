@@ -32,7 +32,7 @@ import {
 } from '../components/ui';
 
 /**
- * Rules: when an event happens, if conditions hold, do one thing.
+ * Automations: when an event happens, if conditions hold, do one thing.
  *
  * Everything offered here comes from the server: the events, the fields each
  * carries, the actions that fit, the campaigns and statuses an action can
@@ -63,31 +63,31 @@ export default function AutomationsPage() {
   return (
     <>
       <PageHeader
-        title="Rules"
+        title="Automations"
         description="When something happens, do something — without anyone watching for it."
         actions={
           canEdit && (
             <Button onClick={() => setEditing({})}>
-              <Plus className="h-4 w-4" aria-hidden /> New rule
+              <Plus className="h-4 w-4" aria-hidden /> Create automation
             </Button>
           )
         }
       />
 
       <Card>
-        <CardHeader title={rules.data ? `${rules.data.total} rules` : 'Rules'} />
+        <CardHeader title={rules.data ? `${rules.data.total} automations` : 'Automations'} />
         <ErrorState error={remove.error || toggle.error} className="px-4 pt-4 sm:px-5" />
         {rules.error ? (
           <div className="p-4"><ErrorState error={rules.error} onRetry={rules.refetch} /></div>
         ) : rules.isInitialLoad ? (
-          <Spinner label="Loading rules" />
+          <Spinner label="Loading automations" />
         ) : (
           <>
             <DataTable
               columns={[
                 {
                   key: 'name',
-                  header: 'Rule',
+                  header: 'Automation',
                   render: (rule) => (
                     <div className="min-w-0">
                       <p className="font-medium">{rule.name}</p>
@@ -138,9 +138,9 @@ export default function AutomationsPage() {
               emptyState={
                 <EmptyState
                   icon={Zap}
-                  title="No rules yet"
+                  title="No automations yet"
                   description="For example: when a call ends in voicemail, add the contact to a follow-up campaign."
-                  action={canEdit && <Button onClick={() => setEditing({})}>New rule</Button>}
+                  action={canEdit && <Button onClick={() => setEditing({})}>Create automation</Button>}
                 />
               }
             />
@@ -237,13 +237,13 @@ function RuleDialog({ rule, catalogue, onClose, onSaved }) {
       open
       onClose={onClose}
       size="lg"
-      title={rule ? 'Edit rule' : 'New rule'}
+      title={rule ? 'Edit automation' : 'Create automation'}
       description="One event, the conditions that must hold, one thing to do."
       footer={
         <>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button isPending={save.isPending} disabled={!ready} onClick={() => save.mutate().catch(() => {})}>
-            {rule ? 'Save rule' : 'Create rule'}
+            {rule ? 'Save changes' : 'Create automation'}
           </Button>
         </>
       }
@@ -360,8 +360,8 @@ function RunLog() {
   return (
     <Card>
       <CardHeader
-        title="Run log"
-        description="Every event each rule was offered, and what came of it."
+        title="Run history"
+        description="Every event each automation was offered, and what came of it."
         actions={
           <Select value={outcome} aria-label="Filter by outcome" className="w-full sm:w-auto" onChange={(e) => { setOutcome(e.target.value); page.reset(); }}>
             <option value="">All outcomes</option>
@@ -389,7 +389,7 @@ function RunLog() {
               { key: 'created_at', header: 'When', render: (run) => <span className="text-xs text-muted-foreground" title={formatDateTime(run.created_at)}>{formatRelative(run.created_at)}</span> },
             ]}
             rows={rows}
-            emptyState={<p className="p-4 text-sm text-muted-foreground">No rule has been offered an event yet.</p>}
+            emptyState={<p className="p-4 text-sm text-muted-foreground">No automation has been offered an event yet.</p>}
           />
           <Pagination total={runs.data?.total || 0} limit={page.limit} offset={page.offset} onNext={page.next} onPrevious={page.previous} />
         </>

@@ -4,7 +4,7 @@ Inbound is an AI conversation in this product. What was wrong: SignalWire
 numbers were answered by the agent but nothing recorded the call, so the
 end-of-call report — transcript, summary, outcome — arrived, found no row and
 was dropped. The inbound agent was also built from the prompt alone, without
-the organisation's voice or hand-off destinations, and the endpoint parsed a
+the organisation's voice or transfer destinations, and the endpoint parsed a
 form and checked a compatibility-API signature for a webhook that SignalWire
 sends as signed JSON.
 
@@ -85,7 +85,7 @@ def keys(monkeypatch):
 
 @pytest.fixture
 def org(api, keys):
-    """An organisation with an agent, a voice, a hand-off and one number."""
+    """An organisation with an agent, a voice, a transfer and one number."""
     from app.core.security import encrypt_secret, hash_password
     from app.models import Tenant, TenantStatus, User
 
@@ -104,7 +104,7 @@ def org(api, keys):
             tenant_id=tenant.id,
             ai_agent_prompt="You are the receptionist for Inbound Co.",
             voice_settings={"voice_id": "Rachel", "language": "en-AU"},
-            handoff_settings={
+            transfer_settings={
                 "destinations": [
                     {
                         "label": "Sales team",
@@ -143,7 +143,7 @@ def test_an_inbound_call_is_answered_by_the_full_agent_and_recorded(api, org):
     # The organisation's agent, not a prompt-only stand-in.
     assert "receptionist" in ai["prompt"]["text"]
     assert ai["languages"][0]["voice"] == "elevenlabs.Rachel"
-    assert ai["SWAIG"]["functions"][0]["function"] == "hand_off_to_sales_team"
+    assert ai["SWAIG"]["functions"][0]["function"] == "transfer_to_sales_team"
     assert ai["post_prompt_url"].endswith("/api/v1/webhooks/signalwire/report")
 
     db = org["db"]
@@ -268,7 +268,7 @@ def test_the_ai_policy_needs_something_to_run_the_agent(db, tenant_factory):
     db.add(twilio)
     db.flush()
 
-    with pytest.raises(ValidationError, match="cannot run the AI agent"):
+    with pytest.raises(ValidationError, match="cannot run the assistant"):
         number_service.set_inbound_policy(db, number=twilio, policy=NumberInboundPolicy.AI)
 
     # Bridged to a voice engine, the same carrier's number can.

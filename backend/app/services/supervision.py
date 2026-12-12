@@ -32,16 +32,16 @@ from sqlalchemy.orm import Session
 from app.core.errors import ConflictError, NotFoundError, ProviderError, ValidationError
 from app.models.calling import Call
 from app.models.enums import (
-    WebhookEvent,
     CallStatus,
     SupervisorMode,
     SupervisorSessionStatus,
     TransferStatus,
     TransferType,
+    WebhookEvent,
 )
 from app.models.telephony import CallTransferLog, Queue, SupervisorSession
 from app.models.tenancy import AuditLog, User
-from app.providers.base import AgentHandoff
+from app.providers.base import AgentTransfer
 from app.services import events
 from app.providers.markup import VoiceResponse, client_identity, e164, sip_uri
 from app.providers.registry import get_twilio
@@ -322,15 +322,15 @@ async def blind_transfer(
     record.status = TransferStatus.BRIDGED
     record.completed_at = datetime.now(timezone.utc)
     db.flush()
-    _emit_handoff(db, call=call, record=record)
+    _emit_transfer(db, call=call, record=record)
     return record
 
 
-def _emit_handoff(db: Session, *, call: Call, record: CallTransferLog) -> None:
+def _emit_transfer(db: Session, *, call: Call, record: CallTransferLog) -> None:
     events.emit(
         db,
         tenant_id=call.tenant_id,
-        event=WebhookEvent.CALL_HANDED_OFF,
+        event=WebhookEvent.CALL_TRANSFERRED,
         data={
             "call_id": call.id,
             "contact_id": call.customer_id,
@@ -422,7 +422,7 @@ async def complete_warm_transfer(
             await twilio.update_call(record.provider_call_sid, twiml=response.to_xml())
             record.status = TransferStatus.BRIDGED
             record.completed_at = datetime.now(timezone.utc)
-            _emit_handoff(db, call=call, record=record)
+            _emit_transfer(db, call=call, record=record)
         else:
             await set_hold(db, call=call, on_hold=False)
             record.status = TransferStatus.CANCELLED
@@ -437,12 +437,12 @@ async def complete_warm_transfer(
     return record
 
 
-def record_agent_handoff(db: Session, *, call: Call, handoff: AgentHandoff) -> Optional[CallTransferLog]:
-    """Record that the AI agent handed a call to a person.
+def record_agent_transfer(db: Session, *, call: Call, transfer: AgentTransfer) -> Optional[CallTransferLog]:
+    """Record that the AI agent transferred a call to a person.
 
     ``from_user_id`` is null: nobody on this platform made the decision. Kept
     idempotent on (call, target) because engines redeliver webhooks, and two
-    rows for one hand-off would double-count it in every report.
+    rows for one transfer would double-count it in every report.
     """
     existing = db.execute(
         select(CallTransferLog).where(
@@ -453,24 +453,24 @@ def record_agent_handoff(db: Session, *, call: Call, handoff: AgentHandoff) -> O
     if existing is not None:
         return existing
 
-    is_sip = handoff.target.lower().startswith(("sip:", "sips:"))
+    is_sip = transfer.target.lower().startswith(("sip:", "sips:"))
     record = CallTransferLog(
         tenant_id=call.tenant_id,
         provider_call_sid=call.provider_call_id,
         from_user_id=None,
-        to_sip_uri=handoff.target if is_sip else None,
-        to_phone_e164=None if is_sip else handoff.target[:20],
-        transfer_type=TransferType.WARM if handoff.warm else TransferType.BLIND,
+        to_sip_uri=transfer.target if is_sip else None,
+        to_phone_e164=None if is_sip else transfer.target[:20],
+        transfer_type=TransferType.WARM if transfer.warm else TransferType.BLIND,
         status=TransferStatus.BRIDGED,
-        notes=handoff.label,
+        notes=transfer.label,
         completed_at=datetime.now(timezone.utc),
     )
     db.add(record)
     db.flush()
     logger.info(
-        "agent_handoff call_id=%s target=%s warm=%s", call.id, handoff.target, handoff.warm
+        "agent_transfer call_id=%s target=%s warm=%s", call.id, transfer.target, transfer.warm
     )
-    _emit_handoff(db, call=call, record=record)
+    _emit_transfer(db, call=call, record=record)
     return record
 
 

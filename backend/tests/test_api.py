@@ -823,7 +823,9 @@ def test_a_campaign_cannot_be_saved_with_a_voice_its_engine_cannot_speak(
         },
     )
     assert response.status_code == 422
-    assert "Vapi" in response.json()["error"]["message"]
+    message = response.json()["error"]["message"]
+    assert "Studio engine" in message, "names the engine that can speak it"
+    assert "vapi" not in message.lower() and "elevenlabs" not in message.lower()
 
 
 def test_a_campaign_voice_can_be_cleared_back_to_the_organisation_default(
@@ -963,12 +965,13 @@ def _enable_crazytel(client, session, *, with_voice_engine=True):
 
 def test_a_carrier_appears_only_once_its_key_is_entered(client, alpha, crazytel):
     before = client.get("/api/v1/numbers/providers", headers=_auth(alpha)).json()
-    assert "crazytel" not in before
+    assert "australian" not in before
 
     _enable_crazytel(client, alpha)
 
     after = client.get("/api/v1/numbers/providers", headers=_auth(alpha)).json()
-    assert "crazytel" in after
+    assert "australian" in after
+    assert "crazytel" not in after, "the carrier is listed by its public value"
 
 
 def test_capabilities_are_read_from_the_adapter_not_a_table(client, alpha, crazytel):
@@ -1103,7 +1106,9 @@ def test_buying_a_carrier_number_needs_the_voice_engine_before_money_moves(clien
     )
 
     assert response.status_code == 503
-    assert "vapi" in response.json()["error"]["message"].lower()
+    message = response.json()["error"]["message"]
+    assert "Studio engine" in message and "Org settings" in message
+    assert "vapi" not in message.lower()
     assert crazytel.purchases == [], "nothing should reach the carrier"
 
 
@@ -1221,15 +1226,16 @@ def test_the_carrier_key_is_stored_masked(client, alpha, crazytel):
     assert body["crazytel_api_key_masked"].endswith("_key")
 
 
-# ============================================================ hand-offs
+# ============================================================ transfers
 def test_engine_capabilities_are_published_from_the_adapters(client, alpha):
     body = client.get("/api/v1/settings/engines", headers=_auth(alpha)).json()
     by_provider = {item["provider"]: item for item in body}
-    assert by_provider["vapi"]["supports_warm_handoff"] is True
-    assert by_provider["signalwire"]["supports_warm_handoff"] is False
+    assert set(by_provider) <= {"native", "studio", "express"}, "public values only"
+    assert by_provider["studio"]["supports_warm_transfer"] is True
+    assert by_provider["express"]["supports_warm_transfer"] is False
 
 
-def test_a_warm_handoff_is_refused_for_an_engine_that_cannot_brief(client, alpha):
+def test_a_warm_transfer_is_refused_for_an_engine_that_cannot_brief(client, alpha):
     """Refused when saved, with the way out, rather than downgraded on the call."""
     response = client.post(
         "/api/v1/campaigns",
@@ -1237,7 +1243,7 @@ def test_a_warm_handoff_is_refused_for_an_engine_that_cannot_brief(client, alpha
         json={
             "name": "Warm on SignalWire",
             "provider": "signalwire",
-            "handoff_settings": {
+            "transfer_settings": {
                 "destinations": [
                     {
                         "label": "Duty manager",
@@ -1251,17 +1257,18 @@ def test_a_warm_handoff_is_refused_for_an_engine_that_cannot_brief(client, alpha
     )
     assert response.status_code == 422
     message = response.json()["error"]["message"]
-    assert "Duty manager" in message and "Vapi" in message
+    assert "Duty manager" in message and "Studio engine" in message
+    assert "vapi" not in message.lower() and "signalwire" not in message.lower()
 
 
-def test_a_campaign_stores_and_clears_its_handoff(client, alpha):
+def test_a_campaign_stores_and_clears_its_transfer(client, alpha):
     created = client.post(
         "/api/v1/campaigns",
         headers=_auth(alpha),
         json={
-            "name": "Hand-off",
+            "name": "Transfer",
             "provider": "signalwire",
-            "handoff_settings": {
+            "transfer_settings": {
                 "destinations": [
                     {
                         "label": "Sales team",
@@ -1273,16 +1280,16 @@ def test_a_campaign_stores_and_clears_its_handoff(client, alpha):
         },
     )
     assert created.status_code == 201, created.text
-    stored = created.json()["handoff_settings"]["destinations"][0]
+    stored = created.json()["transfer_settings"]["destinations"][0]
     assert stored["target"] == "sip:Sales@pbx.example.com", "normalised, not echoed"
 
     cleared = client.patch(
         f"/api/v1/campaigns/{created.json()['id']}",
         headers=_auth(alpha),
-        json={"handoff_settings": None},
+        json={"transfer_settings": None},
     )
     assert cleared.status_code == 200
-    assert cleared.json()["handoff_settings"] is None
+    assert cleared.json()["transfer_settings"] is None
 
 
 def test_a_sip_destination_with_parameters_never_reaches_storage(client, alpha):
@@ -1292,7 +1299,7 @@ def test_a_sip_destination_with_parameters_never_reaches_storage(client, alpha):
         json={
             "name": "Smuggled",
             "provider": "signalwire",
-            "handoff_settings": {
+            "transfer_settings": {
                 "destinations": [
                     {
                         "label": "Sales",
@@ -1306,12 +1313,12 @@ def test_a_sip_destination_with_parameters_never_reaches_storage(client, alpha):
     assert response.status_code == 422
 
 
-def test_the_organisation_default_handoff_round_trips(client, alpha):
+def test_the_organisation_default_transfer_round_trips(client, alpha):
     saved = client.put(
         "/api/v1/settings",
         headers=_auth(alpha),
         json={
-            "handoff_settings": {
+            "transfer_settings": {
                 "destinations": [
                     {
                         "label": "Reception",
@@ -1324,7 +1331,7 @@ def test_the_organisation_default_handoff_round_trips(client, alpha):
     )
     assert saved.status_code == 200, saved.text
     body = client.get("/api/v1/settings", headers=_auth(alpha)).json()
-    assert body["handoff_settings"]["destinations"][0]["label"] == "Reception"
+    assert body["transfer_settings"]["destinations"][0]["label"] == "Reception"
 
 
 def test_an_operator_can_transfer_a_live_call_to_a_sip_address(client, alpha, api_db, monkeypatch):
@@ -1377,7 +1384,7 @@ def test_a_transfer_names_exactly_one_target(client, alpha):
     assert response.status_code == 422
 
 
-def test_the_agents_own_handoff_is_recorded_from_the_engines_transfer_update(
+def test_the_agents_own_transfer_is_recorded_from_the_engines_transfer_update(
     client, alpha, api_db
 ):
     """The end-of-call report only says the assistant forwarded the call; the

@@ -1,4 +1,4 @@
-"""Where an agent may hand a live call to a person, and whether an engine can.
+"""Where an agent may transfer a live call to a person, and whether an engine can.
 
 The client's people sit on their own PBX. The AI qualifies the caller and, when
 the conversation warrants it, hands the call to an extension or a queue there.
@@ -10,7 +10,7 @@ the SWML this platform composes for SignalWire.
 Two rules the engines disagree on are declared by the adapters and read here,
 never branched on by name:
 
-* **Warm hand-offs.** Vapi can brief the receiving person before connecting
+* **Warm transfers.** Vapi can brief the receiving person before connecting
   the caller; SignalWire's inline transfer cannot. A warm destination on an
   engine that only blind-transfers is refused when it is saved, not silently
   downgraded on the call.
@@ -19,8 +19,8 @@ never branched on by name:
   the whole agent inline per call needs nothing ahead of time.
 
 Resolution is campaign → organisation → None, the same fallback as voices, so
-a campaign with no hand-off configured anywhere is one whose agent cannot hand
-off — which is the safe default, not an error.
+a campaign with no transfer configured anywhere is one whose agent cannot
+transfer — which is the safe default, not an error.
 """
 from __future__ import annotations
 
@@ -30,34 +30,35 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core import brand
 from app.core.errors import ValidationError
 from app.models.calling import Campaign
 from app.models.enums import Provider
 from app.models.tenancy import TenantSettings
-from app.providers.base import HandoffDestination, HandoffSpec
+from app.providers.base import TransferDestination, TransferSpec
 from app.providers.registry import VOICE_ENGINES, get_voice_provider
-from app.schemas.models import HandoffSettings
+from app.schemas.models import TransferSettings
 
 logger = logging.getLogger(__name__)
 
 
-def supports_warm_handoff(provider: Provider) -> bool:
+def supports_warm_transfer(provider: Provider) -> bool:
     """Asked of the adapter class, so the answer cannot drift from the engine."""
     engine = VOICE_ENGINES.get(provider)
     if engine is None:
-        raise ValidationError(f"{provider.value} cannot run an AI agent.")
-    return bool(engine.supports_warm_handoff)
+        raise ValidationError(f"The {brand.engine_name(provider)} cannot run an assistant.")
+    return bool(engine.supports_warm_transfer)
 
 
-def validate(*, provider: Provider, choice: HandoffSettings) -> HandoffSettings:
+def validate(*, provider: Provider, choice: TransferSettings) -> TransferSettings:
     """Confirm every destination is something this engine can actually do."""
-    if not supports_warm_handoff(provider):
+    if not supports_warm_transfer(provider):
         warm = [item.label for item in choice.destinations if item.warm]
         if warm:
             raise ValidationError(
-                f"{provider.value} can only hand off without briefing the person "
-                f"first. Make {', '.join(warm)} a plain hand-off, or run this "
-                "campaign through Vapi for a warm one."
+                f"The {brand.engine_name(provider)} can only transfer without briefing "
+                f"the person first. Make {', '.join(warm)} a plain transfer, or run this "
+                f"campaign on the {brand.engine_name(Provider.VAPI)} for a warm transfer."
             )
     return choice
 
@@ -69,24 +70,24 @@ def _settings_row(db: Session, tenant_id: int) -> Optional[TenantSettings]:
     ).scalar_one_or_none()
 
 
-def _spec(stored: Optional[dict]) -> Optional[HandoffSpec]:
+def _spec(stored: Optional[dict]) -> Optional[TransferSpec]:
     """Turn a stored document into a dial-time spec, or None.
 
     A malformed document is dropped with a log line rather than raised: it
     reached the database through a validated endpoint, so if it is wrong now
-    the campaign should still dial — without a hand-off — instead of not at
+    the campaign should still dial — without a transfer — instead of not at
     all.
     """
     if not stored:
         return None
     try:
-        parsed = HandoffSettings.model_validate(stored)
+        parsed = TransferSettings.model_validate(stored)
     except Exception:
-        logger.warning("handoff_settings_unreadable stored=%s", str(stored)[:200])
+        logger.warning("transfer_settings_unreadable stored=%s", str(stored)[:200])
         return None
-    return HandoffSpec(
+    return TransferSpec(
         destinations=tuple(
-            HandoffDestination(
+            TransferDestination(
                 label=item.label,
                 target=item.target,
                 description=item.description,
@@ -98,23 +99,23 @@ def _spec(stored: Optional[dict]) -> Optional[HandoffSpec]:
     )
 
 
-def resolve(db: Session, campaign: Campaign) -> Optional[HandoffSpec]:
+def resolve(db: Session, campaign: Campaign) -> Optional[TransferSpec]:
     """The destinations this campaign's agent may hand to."""
-    if campaign.handoff_settings:
-        return _spec(campaign.handoff_settings)
+    if campaign.transfer_settings:
+        return _spec(campaign.transfer_settings)
     row = _settings_row(db, campaign.tenant_id)
-    return _spec(row.handoff_settings) if row else None
+    return _spec(row.transfer_settings) if row else None
 
 
-def resolve_for_tenant(db: Session, tenant_id: int) -> Optional[HandoffSpec]:
+def resolve_for_tenant(db: Session, tenant_id: int) -> Optional[TransferSpec]:
     """The organisation default, for a call placed outside any campaign."""
     row = _settings_row(db, tenant_id)
-    return _spec(row.handoff_settings) if row else None
+    return _spec(row.transfer_settings) if row else None
 
 
 # ------------------------------------------------------ engine-side sync
 async def sync_engine(db: Session, campaign: Campaign) -> Optional[str]:
-    """Bring the engine's view of this campaign's hand-off into line.
+    """Bring the engine's view of this campaign's transfer into line.
 
     An engine that hosts the agent (Vapi) needs the destinations attached to
     that assistant as a tool; an engine that takes the whole agent inline per
@@ -138,8 +139,8 @@ async def sync_engine(db: Session, campaign: Campaign) -> Optional[str]:
     # A campaign that no longer has destinations of its own must not leave its
     # own tool on the assistant: from here on it inherits the organisation's,
     # and two transfer tools would offer the model both sets at once.
-    if campaign.handoff_settings is None and campaign.handoff_tool_id:
-        await engine.detach_tool(assistant_id, campaign.handoff_tool_id)
+    if campaign.transfer_settings is None and campaign.transfer_tool_id:
+        await engine.detach_tool(assistant_id, campaign.transfer_tool_id)
 
     owner, field = tool_owner(db, campaign)
     spec = resolve(db, campaign)
@@ -150,12 +151,12 @@ async def sync_engine(db: Session, campaign: Campaign) -> Optional[str]:
             await engine.detach_tool(assistant_id, current)
         return current
 
-    tool_id = await engine.ensure_handoff_tool(spec, tool_id=current)
+    tool_id = await engine.ensure_transfer_tool(spec, tool_id=current)
     setattr(owner, field, tool_id)
     await engine.attach_tool(assistant_id, tool_id)
     db.flush()
     logger.info(
-        "handoff_synced tenant_id=%s campaign_id=%s assistant=%s tool=%s",
+        "transfer_synced tenant_id=%s campaign_id=%s assistant=%s tool=%s",
         campaign.tenant_id,
         campaign.id,
         assistant_id,
@@ -174,7 +175,7 @@ async def sync_engine_for_tenant(db: Session, tenant_id: int) -> int:
         select(Campaign).where(
             Campaign.tenant_id == tenant_id,
             Campaign.provider == Provider.VAPI,
-            Campaign.handoff_settings.is_(None),
+            Campaign.transfer_settings.is_(None),
         )
     ).scalars().all()
     synced = 0
@@ -192,7 +193,7 @@ def _assistant_for(db: Session, campaign: Campaign) -> Optional[str]:
 
 
 def tool_owner(db: Session, campaign: Campaign) -> tuple[Optional[object], str]:
-    """Which row's hand-off applies to this campaign, and its tool-id field.
+    """Which row's transfer applies to this campaign, and its tool-id field.
 
     The engine-side tool follows the settings it renders: a campaign with its
     own destinations owns its own tool; one inheriting the organisation default
@@ -200,6 +201,6 @@ def tool_owner(db: Session, campaign: Campaign) -> tuple[Optional[object], str]:
     read and write the id without knowing which table it is on. The row is
     None when there is nothing to inherit from.
     """
-    if campaign.handoff_settings:
-        return campaign, "handoff_tool_id"
-    return _settings_row(db, campaign.tenant_id), "handoff_tool_id"
+    if campaign.transfer_settings:
+        return campaign, "transfer_tool_id"
+    return _settings_row(db, campaign.tenant_id), "transfer_tool_id"

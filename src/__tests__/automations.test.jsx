@@ -68,7 +68,7 @@ describe('rules', () => {
     automationsApi.list.mockResolvedValue(page([]));
     automationsApi.create.mockResolvedValue({ id: 2 });
     open();
-    await userEvent.click(await screen.findByRole('button', { name: /New rule/ }));
+    await userEvent.click(await screen.findByRole('button', { name: /Create automation/ }));
 
     const actions = await screen.findByLabelText('Action');
     expect(within(actions).getAllByRole('option')).toHaveLength(4);
@@ -83,7 +83,7 @@ describe('rules', () => {
     await userEvent.type(screen.getByLabelText('Value'), '120');
     await userEvent.selectOptions(screen.getByLabelText('Action'), 'add_to_campaign');
     await userEvent.selectOptions(await screen.findByLabelText('Campaign'), '7');
-    await userEvent.click(screen.getByRole('button', { name: 'Create rule' }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Create automation' }));
 
     await waitFor(() => expect(automationsApi.create).toHaveBeenCalled());
     const sent = automationsApi.create.mock.calls[0][0];

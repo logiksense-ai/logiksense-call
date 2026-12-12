@@ -29,8 +29,9 @@ const NAV_SECTIONS = [
     label: 'Build',
     items: [
       { to: '/', label: 'Overview', icon: LayoutDashboard, end: true, keywords: 'dashboard home stats' },
-      { to: '/processes', label: 'Call processes', icon: Workflow, keywords: 'agents assistants scripts prompts' },
+      { to: '/assistants', label: 'Assistants', icon: Workflow, keywords: 'agents bots system prompts scripts structured outputs' },
       { to: '/campaigns', label: 'Campaigns', icon: Megaphone, keywords: 'outbound batch dialler' },
+      { to: '/numbers', label: 'Phone numbers', icon: Hash, keywords: 'caller id did trunk carrier telephony' },
       { to: '/dialer', label: placeCallLabel(), icon: PhoneOutgoing, keywords: 'call dial phone test' },
     ],
   },
@@ -50,17 +51,13 @@ const NAV_SECTIONS = [
     ],
   },
   {
-    label: 'Telephony',
-    items: [{ to: '/numbers', label: 'Phone numbers', icon: Hash, keywords: 'caller id did trunk carrier' }],
-  },
-  {
-    label: 'Organisation',
+    label: 'Manage',
     items: [
-      { to: '/rules', label: 'Rules', icon: Zap, role: 'supervisor', module: 'automations', keywords: 'automations triggers' },
-      { to: '/team', label: 'Team', icon: UsersRound, role: 'admin', module: 'team', keywords: 'members users invite' },
+      { to: '/automations', label: 'Automations', icon: Zap, role: 'supervisor', module: 'automations', keywords: 'rules triggers workflows' },
+      { to: '/members', label: 'Members', icon: UsersRound, role: 'admin', module: 'team', keywords: 'team users invite roles' },
       { to: '/api-keys', label: 'API keys', icon: KeyRound, module: 'api_keys', keywords: 'developers tokens' },
       { to: '/billing', label: 'Billing', icon: CreditCard, module: 'billing', keywords: 'credits invoices balance' },
-      { to: '/settings', label: 'Settings', icon: Settings, keywords: 'integrations vapi webhooks voice' },
+      { to: '/settings', label: 'Org settings', icon: Settings, keywords: 'settings organisation integrations engines webhooks voice' },
     ],
   },
 ];

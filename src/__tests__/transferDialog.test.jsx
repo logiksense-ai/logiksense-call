@@ -41,13 +41,13 @@ function open(props = {}) {
 beforeEach(() => {
   vi.clearAllMocks();
   role = 'supervisor';
-  settingsApi.get.mockResolvedValue({ handoff_settings: { destinations: [MANAGER] } });
-  campaignsApi.get.mockResolvedValue({ handoff_settings: { destinations: [SALES, MANAGER] } });
+  settingsApi.get.mockResolvedValue({ transfer_settings: { destinations: [MANAGER] } });
+  campaignsApi.get.mockResolvedValue({ transfer_settings: { destinations: [SALES, MANAGER] } });
   authApi.listUsers.mockResolvedValue([{ id: 2, full_name: 'Priya', email: 'p@example.com' }]);
 });
 
 describe('presets', () => {
-  it('offers the campaign and organisation hand-off destinations, without repeats', async () => {
+  it('offers the campaign and organisation transfer destinations, without repeats', async () => {
     open();
     // The campaign's own destination (only it has "Sales team") and the one
     // both sets share, which must appear once.

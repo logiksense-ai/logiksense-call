@@ -31,18 +31,18 @@ function wrap(ui) {
 beforeEach(() => vi.clearAllMocks());
 
 describe('history', () => {
-  it('renders calls, hand-offs and notes as one list', async () => {
+  it('renders calls, transfers and notes as one list', async () => {
     contactsApi.history.mockResolvedValue(
       page([
         { kind: 'note', at: '2026-09-01T12:00:00Z', note_id: 5, body: 'Wants a callback.', author_name: 'Priya' },
-        { kind: 'handoff', at: '2026-09-01T11:00:00Z', transfer_type: 'warm', transfer_target: 'sip:sales@pbx.example.com', transfer_by_agent: true },
+        { kind: 'transfer', at: '2026-09-01T11:00:00Z', transfer_type: 'warm', transfer_target: 'sip:sales@pbx.example.com', transfer_by_agent: true },
         { kind: 'call', at: '2026-09-01T10:00:00Z', call_id: 9, direction: 'inbound', outcome: 'answered_human', duration_seconds: 65, has_transcript: true, has_recording: false },
       ]),
     );
     wrap(<ContactHistory contactId={1} />);
 
     expect(await screen.findByText('Wants a callback.')).toBeInTheDocument();
-    expect(screen.getByText(/The agent handed the call/)).toBeInTheDocument();
+    expect(screen.getByText(/The assistant transferred the call/)).toBeInTheDocument();
     expect(screen.getByText('sip:sales@pbx.example.com')).toBeInTheDocument();
     expect(screen.getByText(/Inbound call/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/calls/9');

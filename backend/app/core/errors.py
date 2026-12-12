@@ -85,7 +85,9 @@ class ProviderError(AppError):
     code = "provider_error"
 
     def __init__(self, message: str, *, provider: str, upstream: Optional[str] = None):
-        super().__init__(message, details={"provider": provider})
+        # Which vendor failed is for the log, not the client: customers see
+        # the product, never the third parties behind it.
+        super().__init__(message)
         self.provider = provider
         self.upstream = upstream
 

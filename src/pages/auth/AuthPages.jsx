@@ -19,8 +19,8 @@ const PASSWORD_HINT = 'At least 10 characters, combining three of: lowercase, up
 
 /** What the platform does, each line a capability that ships in it. */
 const HIGHLIGHTS = [
-  { icon: Bot, title: 'AI agents that follow your process', body: 'Write the script once; every call follows it and captures the answers you ask for.' },
-  { icon: PhoneForwarded, title: 'Warm hand-off to your team', body: 'The agent transfers to a person on your own phone system when the caller is ready.' },
+  { icon: Bot, title: 'Assistants that follow your playbook', body: 'Write the system prompt once; every call follows it and returns the structured outputs you define.' },
+  { icon: PhoneForwarded, title: 'Warm transfer to your team', body: 'The assistant transfers to a person on your own phone system when the caller is ready.' },
   { icon: FileAudio, title: 'Every call on the record', body: 'Recordings, transcripts and outcomes for every attempt, searchable by number.' },
   { icon: ShieldCheck, title: 'Caller-ID you can trust', body: 'Number reputation is scored and rotated automatically, with a do-not-call list enforced.' },
 ];

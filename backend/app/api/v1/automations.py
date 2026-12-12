@@ -71,7 +71,7 @@ def create_rule(data: AutomationRuleCreate, scope: AdminScope) -> AutomationRule
 
 @router.patch("/{rule_id}", response_model=AutomationRuleOut)
 def update_rule(rule_id: int, data: AutomationRuleUpdate, scope: AdminScope) -> AutomationRuleOut:
-    rule = scope.get(AutomationRule, rule_id, label="Rule")
+    rule = scope.get(AutomationRule, rule_id, label="Automation")
     payload = data.model_dump(exclude_unset=True)
 
     event = data.event or rule.event
@@ -97,10 +97,10 @@ def update_rule(rule_id: int, data: AutomationRuleUpdate, scope: AdminScope) -> 
 
 @router.delete("/{rule_id}", response_model=Acknowledged)
 def delete_rule(rule_id: int, scope: AdminScope) -> Acknowledged:
-    rule = scope.get(AutomationRule, rule_id, label="Rule")
+    rule = scope.get(AutomationRule, rule_id, label="Automation")
     scope.db.delete(rule)
     scope.commit()
-    return Acknowledged(message="Rule removed.")
+    return Acknowledged(message="Automation removed.")
 
 
 @router.get("/runs", response_model=Page[AutomationRunOut])

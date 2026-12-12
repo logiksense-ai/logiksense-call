@@ -62,7 +62,7 @@ class VoiceSpec:
 
 
 @dataclass(frozen=True)
-class HandoffDestination:
+class TransferDestination:
     """Somewhere a live call can be handed to a person.
 
     ``target`` is a SIP URI (a PBX extension or queue — ``sip:2001@pbx.example``)
@@ -71,14 +71,14 @@ class HandoffDestination:
     the model, not for a menu.
 
     ``warm`` asks the engine to brief the person before connecting the caller.
-    Not every engine can: see :attr:`VoiceProvider.supports_warm_handoff`.
+    Not every engine can: see :attr:`VoiceProvider.supports_warm_transfer`.
     """
 
     label: str
     target: str
     description: str
     warm: bool = False
-    #: Spoken to the caller as the hand-off begins. Optional; engines have a
+    #: Spoken to the caller as the transfer begins. Optional; engines have a
     #: sensible default.
     message: Optional[str] = None
 
@@ -88,18 +88,18 @@ class HandoffDestination:
 
 
 @dataclass(frozen=True)
-class HandoffSpec:
+class TransferSpec:
     """The set of people an agent may hand a call to.
 
     Carried in neutral terms and rendered per engine: Vapi as a ``transferCall``
     tool on the assistant, SignalWire as SWAIG functions in the inline SWML.
     """
 
-    destinations: tuple[HandoffDestination, ...]
+    destinations: tuple[TransferDestination, ...]
 
 
 @dataclass(frozen=True)
-class AgentHandoff:
+class AgentTransfer:
     """An engine's report that the agent handed a call to a person."""
 
     provider_call_id: str
@@ -126,14 +126,15 @@ class AgentSpec:
     #: None leaves whatever voice the engine or assistant is already set to,
     #: so adding this field changed no existing behaviour.
     voice: Optional[VoiceSpec] = None
-    #: Where the agent may hand the call to a person. None means it may not.
-    handoff: Optional[HandoffSpec] = None
-    #: The answers to capture, ``[{key, label, type, options, description}]``.
-    #: An engine that captures through its hosted assistant ignores this; one
-    #: that runs the agent inline asks for them at the end of the call.
-    capture: tuple[Mapping[str, Any], ...] = ()
-    #: The call process this agent was built from, if any.
-    process_id: Optional[int] = None
+    #: Where the agent may transfer the call to a person. None means it may not.
+    transfer: Optional[TransferSpec] = None
+    #: The structured outputs to collect, ``[{key, label, type, options,
+    #: description}]``. An engine that collects them through its hosted
+    #: assistant ignores this; one that runs the agent inline asks for them at
+    #: the end of the call.
+    structured_outputs: tuple[Mapping[str, Any], ...] = ()
+    #: The assistant this agent was built from, if any.
+    assistant_id: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -187,8 +188,8 @@ class CallSnapshot:
     sentiment_label: Optional[str] = None
     #: Provider-reported cost in its own currency, when it reports one.
     provider_cost: Optional[float] = None
-    #: What the agent captured for the process's fields, as the engine
-    #: reported it; normalised against the field types before it is stored.
+    #: What the agent collected for the assistant's structured outputs, as
+    #: the engine reported it; normalised against their types before storing.
     answers: Optional[Mapping[str, Any]] = None
     raw: Mapping[str, Any] = field(default_factory=dict)
 
@@ -350,10 +351,10 @@ class VoiceProvider(Protocol):
     #: a fact about the engine, so no call site has to know which is which.
     supports_custom_voices: bool
     #: True when the engine can brief the receiving person before connecting
-    #: the caller (a warm hand-off). An engine that can only blind-transfer
+    #: the caller (a warm transfer). An engine that can only blind-transfer
     #: declares False, and a warm destination is refused for it at save time
     #: rather than silently downgraded on the call.
-    supports_warm_handoff: bool
+    supports_warm_transfer: bool
 
     async def place_call(self, request: OutboundCallRequest) -> PlacedCall:
         """Start an outbound call. Raises ProviderError on refusal."""

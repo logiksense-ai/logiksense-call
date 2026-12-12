@@ -113,7 +113,7 @@ _ATTRIBUTE_KEY = re.compile(r"[^a-z0-9_]+")
 
 
 def attribute_key(header: str) -> str:
-    """A column name as a stored contact detail and script placeholder:
+    """A column name as a stored contact detail and prompt placeholder:
     ``Due date`` becomes ``due_date``."""
     return _ATTRIBUTE_KEY.sub("_", (header or "").strip().lower()).strip("_")[:60]
 
@@ -122,7 +122,7 @@ def extra_details(row: Mapping[str, Any], mapping: Mapping[str, str]) -> dict[st
     """The columns of a row that are not one of the known fields.
 
     Kept rather than discarded: an amount owed or an installation date is
-    exactly what a call script needs to say, and it can only be used if it was
+    exactly what an assistant's prompt needs to say, and it can only be used if it was
     stored when the contact was imported.
     """
     mapped = set(mapping.values())
@@ -450,7 +450,7 @@ def history(
 ) -> HistoryPage:
     """Everything that happened with this contact, newest first.
 
-    Calls, hand-offs and notes come from three tables. They are paged as one
+    Calls, transfers and notes come from three tables. They are paged as one
     list by a ``UNION ALL`` over (kind, id, at) — so the page is a page of the
     merged timeline, not three separately paged lists stitched in memory —
     and only the rows on the page are hydrated. Inbox conversations are not
@@ -461,9 +461,9 @@ def history(
         literal("call").label("kind"), Call.id.label("id"), Call.created_at.label("at")
     ).where(Call.tenant_id == tenant_id, Call.customer_id == customer.id)
 
-    handoff_rows = (
+    transfer_rows = (
         select(
-            literal("handoff").label("kind"),
+            literal("transfer").label("kind"),
             CallTransferLog.id.label("id"),
             CallTransferLog.created_at.label("at"),
         )
@@ -481,7 +481,7 @@ def history(
         CustomerNote.created_at.label("at"),
     ).where(CustomerNote.tenant_id == tenant_id, CustomerNote.customer_id == customer.id)
 
-    timeline = union_all(call_rows, handoff_rows, note_rows).subquery("timeline")
+    timeline = union_all(call_rows, transfer_rows, note_rows).subquery("timeline")
     total = db.execute(select(func.count()).select_from(timeline)).scalar_one()
     page = db.execute(
         select(timeline.c.kind, timeline.c.id, timeline.c.at)
@@ -490,7 +490,7 @@ def history(
         .limit(limit)
     ).all()
 
-    ids: dict[str, list[int]] = {"call": [], "handoff": [], "note": []}
+    ids: dict[str, list[int]] = {"call": [], "transfer": [], "note": []}
     for kind, row_id, _at in page:
         ids[kind].append(row_id)
 
@@ -498,12 +498,12 @@ def history(
         row.id: row
         for row in db.execute(select(Call).where(Call.id.in_(ids["call"]))).scalars()
     } if ids["call"] else {}
-    handoffs = {
+    transfers = {
         row.id: row
         for row in db.execute(
-            select(CallTransferLog).where(CallTransferLog.id.in_(ids["handoff"]))
+            select(CallTransferLog).where(CallTransferLog.id.in_(ids["transfer"]))
         ).scalars()
-    } if ids["handoff"] else {}
+    } if ids["transfer"] else {}
     notes = {
         row.id: row
         for row in db.execute(select(CustomerNote).where(CustomerNote.id.in_(ids["note"]))).scalars()
@@ -536,11 +536,11 @@ def history(
                     "summary": call.summary,
                 }
             )
-        elif kind == "handoff" and row_id in handoffs:
-            transfer = handoffs[row_id]
+        elif kind == "transfer" and row_id in transfers:
+            transfer = transfers[row_id]
             items.append(
                 {
-                    "kind": "handoff",
+                    "kind": "transfer",
                     "at": at,
                     "transfer_type": transfer.transfer_type.value,
                     "transfer_target": transfer.to_sip_uri or transfer.to_phone_e164

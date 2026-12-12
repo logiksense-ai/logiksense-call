@@ -16,6 +16,8 @@ from sqlalchemy import func, select
 from app.core.deps import AdminScope, Scope, SupervisorScope
 from app.core.errors import AppError, ConflictError, NotFoundError, ValidationError
 from app.core.ratelimit import NUMBER_PURCHASE_PER_TENANT, limiter
+from app.core import brand
+from app.core.brand import PublicProvider
 from app.models.enums import NumberAssignment, NumberInboundPolicy, NumberStatus, Provider
 from app.models.telephony import PhoneNumber
 from app.models.tenancy import User
@@ -42,7 +44,7 @@ from app.schemas.models import (
     RotationResultOut,
 )
 from app.services import (
-    processes as process_service,
+    assistants as assistant_service,
     carriers as carrier_service,
     numbers as number_service,
     reputation,
@@ -77,7 +79,7 @@ def _to_out(scope: Scope, number: PhoneNumber, *, with_health: bool = True) -> N
     return out
 
 
-@router.get("/providers", response_model=list[Provider])
+@router.get("/providers", response_model=list[PublicProvider])
 def list_providers(scope: Scope) -> list[Provider]:
     """Which number providers this organisation can actually use.
 
@@ -89,7 +91,7 @@ def list_providers(scope: Scope) -> list[Provider]:
 
 
 @router.get("/providers/{provider}/capabilities", response_model=CarrierCapabilitiesOut)
-def provider_capabilities(provider: Provider, scope: Scope) -> CarrierCapabilitiesOut:
+def provider_capabilities(provider: PublicProvider, scope: Scope) -> CarrierCapabilitiesOut:
     """What this carrier can be asked, and what it needs first.
 
     Read from the adapter rather than a table here, so a carrier added later
@@ -135,7 +137,7 @@ def list_numbers(
 @router.get("/available", response_model=list[AvailableNumberOut])
 async def search_available(
     scope: SupervisorScope,
-    provider: Provider,
+    provider: PublicProvider,
     country: Annotated[str, Query(min_length=2, max_length=2)] = "US",
     area_code: Optional[str] = Query(None, max_length=8),
     state: Optional[str] = Query(None, max_length=16),
@@ -274,7 +276,7 @@ async def connect_number(number_id: int, scope: SupervisorScope) -> NumberOut:
 
 
 @router.post("/sync", response_model=Acknowledged)
-async def sync_inventory(scope: SupervisorScope, provider: Provider) -> Acknowledged:
+async def sync_inventory(scope: SupervisorScope, provider: PublicProvider) -> Acknowledged:
     """Reconcile with the carrier.
 
     Numbers the carrier no longer lists are marked released, so the dialer
@@ -285,7 +287,7 @@ async def sync_inventory(scope: SupervisorScope, provider: Provider) -> Acknowle
     )
     scope.commit()
     return Acknowledged(
-        message=f"{changed} number{'s' if changed != 1 else ''} updated from {provider.value}."
+        message=f"{changed} number{'s' if changed != 1 else ''} updated from the {brand.network_name(provider)}."
         if changed
         else "Inventory already matches the carrier."
     )
@@ -332,10 +334,10 @@ async def set_inbound_policy(
     and the wiring cannot disagree.
     """
     number = scope.get(PhoneNumber, number_id, label="Number")
-    if data.process_id is not None:
-        process_service.get(scope.db, scope.tenant_id, data.process_id)
+    if data.assistant_id is not None:
+        assistant_service.get(scope.db, scope.tenant_id, data.assistant_id)
     number_service.set_inbound_policy(scope.db, number=number, policy=data.policy)
-    number.process_id = data.process_id if data.policy is NumberInboundPolicy.AI else None
+    number.assistant_id = data.assistant_id if data.policy is NumberInboundPolicy.AI else None
     if (
         data.policy is NumberInboundPolicy.AI
         and number.voice_engine_number_id
@@ -436,11 +438,11 @@ registration_router = APIRouter(prefix="/carriers", tags=["carriers"])
 
 
 @registration_router.get("/{provider}/registration", response_model=CarrierRegistrationOut)
-async def get_registration(provider: Provider, scope: AdminScope) -> CarrierRegistrationOut:
+async def get_registration(provider: PublicProvider, scope: AdminScope) -> CarrierRegistrationOut:
     """What this organisation has registered with the carrier."""
     carrier = get_number_provider(scope.db, scope.tenant_id, provider)
     if not hasattr(carrier, "list_addresses"):
-        raise ValidationError(f"{provider.value} does not require registration.")
+        raise ValidationError(f"The {brand.network_name(provider)} does not require registration.")
 
     # Read each choice as stored, not through the "complete registration"
     # gate: an address chosen without a holder yet must still show as chosen,
@@ -458,7 +460,7 @@ async def get_registration(provider: Provider, scope: AdminScope) -> CarrierRegi
     "/{provider}/addresses", response_model=CarrierRegistrationOut, status_code=status.HTTP_201_CREATED
 )
 async def add_address(
-    provider: Provider, data: CarrierAddressRequest, scope: AdminScope
+    provider: PublicProvider, data: CarrierAddressRequest, scope: AdminScope
 ) -> CarrierRegistrationOut:
     """Register a service address with the carrier.
 
@@ -486,7 +488,7 @@ async def add_address(
     "/{provider}/owners", response_model=CarrierRegistrationOut, status_code=status.HTTP_201_CREATED
 )
 async def add_owner(
-    provider: Provider, data: CarrierPersonRequest, scope: AdminScope
+    provider: PublicProvider, data: CarrierPersonRequest, scope: AdminScope
 ) -> CarrierRegistrationOut:
     """Register the account holder numbers are bought against."""
     carrier = get_number_provider(scope.db, scope.tenant_id, provider)
@@ -505,7 +507,7 @@ async def add_owner(
 
 @registration_router.put("/{provider}/registration", response_model=CarrierRegistrationOut)
 async def select_registration(
-    provider: Provider, data: CarrierRegistrationSelect, scope: AdminScope
+    provider: PublicProvider, data: CarrierRegistrationSelect, scope: AdminScope
 ) -> CarrierRegistrationOut:
     """Choose which registered address and holder new numbers are bought against.
 
@@ -532,7 +534,7 @@ async def select_registration(
 
 @registration_router.get("/{provider}/states", response_model=list[str])
 async def list_states(
-    provider: Provider,
+    provider: PublicProvider,
     scope: SupervisorScope,
     country: Annotated[str, Query(min_length=2, max_length=2)] = "AU",
 ) -> list[str]:
@@ -548,7 +550,7 @@ async def list_states(
 
 
 @registration_router.get("/{provider}/balance", response_model=Optional[float])
-async def carrier_balance(provider: Provider, scope: AdminScope) -> Optional[float]:
+async def carrier_balance(provider: PublicProvider, scope: AdminScope) -> Optional[float]:
     """The organisation's credit at the carrier.
 
     Numbers carry a setup and monthly fee the carrier debits directly, so a

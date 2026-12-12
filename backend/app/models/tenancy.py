@@ -129,10 +129,10 @@ class TenantSettings(TimestampMixin, Base):
     #: own. Same shape as ``Campaign.voice_settings`` so one resolver serves
     #: both; see ``app.schemas.models.VoiceSettings`` for the shape.
     voice_settings: Mapped[Optional[dict]] = mapped_column(JSONType, nullable=True)
-    #: Organisation-wide hand-off destinations, used by any campaign without
-    #: its own. Same shape as ``Campaign.handoff_settings``.
-    handoff_settings: Mapped[Optional[dict]] = mapped_column(JSONType, nullable=True)
-    handoff_tool_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    #: Organisation-wide transfer destinations, used by any campaign without
+    #: its own. Same shape as ``Campaign.transfer_settings``.
+    transfer_settings: Mapped[Optional[dict]] = mapped_column(JSONType, nullable=True)
+    transfer_tool_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
 
     # Carrier (Crazytel). Tenant-owned: the organisation's own account, so
     # carrier billing and the carrier's per-account request quota are theirs.
@@ -169,10 +169,10 @@ class TenantSettings(TimestampMixin, Base):
     low_balance_threshold: Mapped[Decimal] = mapped_column(
         Money, default=Decimal("0"), server_default="0", nullable=False
     )
-    #: The process used wherever none is chosen: a single AI call, an inbound
+    #: The assistant used wherever none is chosen: a single AI call, an inbound
     #: number without its own, a campaign without its own.
-    default_process_id: Mapped[Optional[int]] = mapped_column(
-        ForeignKey("call_processes.id", ondelete="RESTRICT", use_alter=True), nullable=True
+    default_assistant_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("assistants.id", ondelete="RESTRICT", use_alter=True), nullable=True
     )
 
     # Call recording (built-in engine)

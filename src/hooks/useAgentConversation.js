@@ -3,7 +3,7 @@ import { ParticipantKind, Room, RoomEvent, Track } from 'livekit-client';
 
 /**
  * A live voice conversation with one of the organisation's agents, from the
- * browser: the same agent, voice and script a caller gets, over the built-in
+ * browser: the same agent, voice and system prompt a caller gets, over the built-in
  * voice engine.
  *
  * The hook owns the media connection; components only render what it reports.
@@ -165,7 +165,7 @@ export function useAgentConversation() {
         setStatus(CONVERSATION_STATUS.waiting);
         joinTimerRef.current = setTimeout(() => {
           teardown();
-          setError('The agent did not join. Try again in a moment.');
+          setError('The assistant did not join. Try again in a moment.');
           setStatus(CONVERSATION_STATUS.failed);
         }, AGENT_JOIN_TIMEOUT_MS);
       }

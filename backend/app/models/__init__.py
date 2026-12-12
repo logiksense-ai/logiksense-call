@@ -7,14 +7,14 @@ dependency graph so relationship resolution never needs a forward reference.
 from app.db.base import Base
 from app.models.auth import ApiKey, PasswordResetToken, RefreshToken
 from app.models.billing import BillingAccount, Plan, StripeEvent, Transaction, Wallet
-from app.models.calling import Call, CallProcess, Campaign, CampaignLead
+from app.models.calling import Assistant, Call, Campaign, CampaignLead
 from app.models.crm import Customer, CustomerNote, Suppression
 from app.models.enums import (
     AccountStatus,
-    BillingMode,
+    Attestation,
     AutomationAction,
     AutomationRunOutcome,
-    Attestation,
+    BillingMode,
     CallDirection,
     CallKind,
     CallOutcome,
@@ -25,13 +25,11 @@ from app.models.enums import (
     NumberAssignment,
     NumberInboundPolicy,
     NumberStatus,
-    WebhookDeliveryStatus,
-    WebhookEvent,
     Provider,
     ReputationEventType,
+    Role,
     RuntimeSessionKind,
     RuntimeSessionState,
-    Role,
     SupervisorMode,
     SupervisorSessionStatus,
     SuppressionReason,
@@ -41,6 +39,8 @@ from app.models.enums import (
     TransferStatus,
     TransferType,
     UserDevice,
+    WebhookDeliveryStatus,
+    WebhookEvent,
 )
 from app.models.runtime import RuntimeSession
 from app.models.telephony import (
@@ -62,7 +62,6 @@ from app.models.tenancy import (
 )
 
 __all__ = [
-    "CallProcess",
     "Base",
     # tenancy
     "Tenant",
@@ -83,6 +82,7 @@ __all__ = [
     "CustomerNote",
     "Suppression",
     # calling
+    "Assistant",
     "Campaign",
     "CampaignLead",
     "Call",

@@ -1,5 +1,5 @@
 import React, { Suspense, lazy } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth/AuthProvider';
 import { ThemeProvider } from './context/ThemeContext';
 import AppShell from './components/layout/AppShell';
@@ -35,7 +35,7 @@ const BillingPage = lazy(() => import('./pages/BillingPage'));
 const DialerPage = lazy(() => import('./pages/DialerPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const AutomationsPage = lazy(() => import('./pages/AutomationsPage'));
-const ProcessesPage = lazy(() => import('./pages/ProcessesPage'));
+const AssistantsPage = lazy(() => import('./pages/AssistantsPage'));
 const ApiKeysPage = lazy(() =>
   import('./pages/SettingsPage').then((module) => ({ default: module.ApiKeysPage })),
 );
@@ -108,6 +108,33 @@ function RequireRole({ role, children }) {
   return children;
 }
 
+/**
+ * A screen that moved to a new path. Old links and bookmarks land on the new
+ * one, keeping whatever followed the old path, its query and its hash.
+ */
+function Moved({ to }) {
+  const location = useLocation();
+  const rest = useParams()['*'];
+  return (
+    <Navigate
+      replace
+      to={{ pathname: rest ? `${to}/${rest}` : to, search: location.search, hash: location.hash }}
+      state={location.state}
+    />
+  );
+}
+
+/** Paths screens were renamed from, and where each now lives. */
+const MOVED_PATHS = [
+  ['rules', '/automations'],
+  ['team', '/members'],
+];
+
+/** The redirects from those paths, for placing inside a `<Routes>`. */
+export function movedRoutes() {
+  return MOVED_PATHS.map(([from, to]) => <Route key={from} path={`${from}/*`} element={<Moved to={to} />} />);
+}
+
 function NotFound() {
   return (
     <Card>
@@ -160,7 +187,7 @@ export default function App() {
                       <Route path="calls" element={<CallsPage />} />
                       <Route path="calls/:callId" element={<CallDetailPage />} />
                       <Route path="dialer" element={<DialerPage />} />
-                      <Route path="processes" element={<ProcessesPage />} />
+                      <Route path="assistants" element={<AssistantsPage />} />
 
                       <Route path="numbers" element={<NumbersPage />} />
                       <Route
@@ -189,7 +216,7 @@ export default function App() {
                       />
                       <Route path="settings" element={<SettingsPage />} />
                       <Route
-                        path="rules"
+                        path="automations"
                         element={
                           <RequireModule module="automations">
                             <RequireRole role="supervisor">
@@ -210,7 +237,7 @@ export default function App() {
                         }
                       />
                       <Route
-                        path="team"
+                        path="members"
                         element={
                           <RequireModule module="team">
                             <RequireRole role="admin">
@@ -219,6 +246,8 @@ export default function App() {
                           </RequireModule>
                         }
                       />
+
+                      {movedRoutes()}
 
                       <Route path="*" element={<NotFound />} />
                     </Routes>

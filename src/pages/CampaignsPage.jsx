@@ -6,8 +6,8 @@ import { useMutation, usePagination, useQuery } from '../hooks/useApi';
 import { useAuth } from '../auth/AuthProvider';
 import { LeadProgressBar } from '../components/charts';
 import VoicePicker from '../components/voice/VoicePicker';
-import HandoffEditor, { handoffComplete, handoffPayload } from '../components/handoff/HandoffEditor';
-import ProcessSelect from '../components/processes/ProcessSelect';
+import TransferEditor, { transferComplete, transferPayload } from '../components/transfer/TransferEditor';
+import AssistantSelect from '../components/assistants/AssistantSelect';
 import {
   Badge,
   Button,
@@ -33,7 +33,8 @@ import {
   LEAD_STATUS_LABELS,
   LEAD_STATUS_TONES,
   OUTCOME_LABELS,
-  PROVIDER_LABELS,
+  ENGINE,
+  ENGINE_LABELS,
   formatDateTime,
   formatNumber,
   formatPercent,
@@ -74,7 +75,7 @@ export default function CampaignsPage() {
         actions={
           hasRole('supervisor') && (
             <Button onClick={() => setCreateOpen(true)}>
-              <Plus className="h-4 w-4" aria-hidden /> New campaign
+              <Plus className="h-4 w-4" aria-hidden /> Create campaign
             </Button>
           )
         }
@@ -89,7 +90,7 @@ export default function CampaignsPage() {
           <EmptyState
             icon={PhoneCall}
             title="No campaigns yet"
-            description="A campaign calls a list of contacts with an AI agent, within the hours you set and at the pace you set."
+            description="A campaign calls a list of contacts with an AI assistant, within the hours you set and at the pace you set."
             action={
               hasRole('supervisor') && (
                 <Button onClick={() => setCreateOpen(true)}>
@@ -160,7 +161,7 @@ const CAMPAIGN_COLUMNS = [
     key: 'provider',
     header: 'Engine',
     render: (campaign) => (
-      <span className="text-muted-foreground">{labelFor(PROVIDER_LABELS, campaign.provider)}</span>
+      <span className="text-muted-foreground">{labelFor(ENGINE_LABELS, campaign.provider)}</span>
     ),
   },
   {
@@ -182,14 +183,14 @@ const CAMPAIGN_COLUMNS = [
   },
   {
     key: 'calls',
-    header: 'Calls',
+    header: 'Calls placed',
     align: 'right',
     cellClassName: 'tabular-nums',
     render: ({ progress }) => formatNumber(progress?.calls_made),
   },
   {
     key: 'connect',
-    header: 'Connect rate',
+    header: 'Pick-up rate',
     align: 'right',
     cellClassName: 'tabular-nums',
     // Null until calls have been made — an em dash, not 0%.
@@ -277,7 +278,7 @@ export function CampaignDetailPage() {
         <Badge tone={CAMPAIGN_STATUS_TONES[data.status]}>
           {labelFor(CAMPAIGN_STATUS_LABELS, data.status)}
         </Badge>
-        <Badge>{labelFor(PROVIDER_LABELS, data.provider)}</Badge>
+        <Badge>{labelFor(ENGINE_LABELS, data.provider)}</Badge>
         <span className="text-xs text-muted-foreground">
           Calls {data.calling_window_start?.slice(0, 5)}–{data.calling_window_end?.slice(0, 5)} in
           each contact&rsquo;s own timezone, on{' '}
@@ -287,9 +288,9 @@ export function CampaignDetailPage() {
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <Stat label="Contacts" value={formatNumber(progress?.total_leads)} />
-        <Stat label="Calls made" value={formatNumber(progress?.calls_made)} />
+        <Stat label="Calls placed" value={formatNumber(progress?.calls_made)} />
         <Stat
-          label="Connect rate"
+          label="Pick-up rate"
           value={formatPercent(progress?.connect_rate)}
           hint={progress?.calls_made ? undefined : 'No calls yet'}
         />
@@ -304,13 +305,13 @@ export function CampaignDetailPage() {
 
       {hasRole('supervisor') && (
         <>
-          <CampaignProcessCard campaign={data} onSaved={campaign.refetch} />
-          {/* Campaigns set up before call processes keep their own voice and
-              hand-offs editable until they are moved to a process. */}
-          {!data.process_id && (data.voice_settings || data.handoff_settings || data.agent_prompt || data.voice_agent_id) && (
+          <CampaignAssistantCard campaign={data} onSaved={campaign.refetch} />
+          {/* Campaigns set up before assistants keep their own voice and
+              transfers editable until they are moved to an assistant. */}
+          {!data.assistant_id && (data.voice_settings || data.transfer_settings || data.agent_prompt || data.voice_agent_id) && (
             <>
               <CampaignVoiceCard campaign={data} onSaved={campaign.refetch} />
-              <CampaignHandoffCard campaign={data} onSaved={campaign.refetch} />
+              <CampaignTransferCard campaign={data} onSaved={campaign.refetch} />
             </>
           )}
         </>
@@ -318,7 +319,7 @@ export function CampaignDetailPage() {
 
       <Card>
         <CardHeader
-          title="Contacts in this campaign"
+          title="Audience"
           description="Each contact's dialling state, and why it is in that state."
           actions={
             <Select
@@ -407,7 +408,7 @@ export function CampaignDetailPage() {
               emptyState={
                 <EmptyState
                   icon={Users}
-                  title="No contacts in this campaign"
+                  title="No one in this audience yet"
                   description="Add contacts before starting it."
                   action={
                     hasRole('supervisor') && (
@@ -446,25 +447,25 @@ export function CampaignDetailPage() {
  * name, and the dialer refuses rather than guessing whose. Campaigns carried
  * over from the old schema have none, because it had no such column.
  */
-function CampaignProcessCard({ campaign, onSaved }) {
+function CampaignAssistantCard({ campaign, onSaved }) {
   const { hasRole } = useAuth();
-  const [draft, setDraft] = useState(campaign.process_id ?? null);
-  const changed = draft !== (campaign.process_id ?? null);
-  const save = useMutation(() => campaignsApi.update(campaign.id, { process_id: draft }), { onSuccess: onSaved });
+  const [draft, setDraft] = useState(campaign.assistant_id ?? null);
+  const changed = draft !== (campaign.assistant_id ?? null);
+  const save = useMutation(() => campaignsApi.update(campaign.id, { assistant_id: draft }), { onSuccess: onSaved });
 
   return (
     <Card>
       <CardHeader
-        title="Call process"
-        description="What the agent says and what it must find out on this campaign's calls. Applies to calls placed from now on."
+        title="Assistant"
+        description="The assistant that runs this campaign's calls. Applies to calls placed from now on."
         actions={
           changed && (
             <>
-              <Button variant="outline" size="sm" onClick={() => setDraft(campaign.process_id ?? null)}>
+              <Button variant="outline" size="sm" onClick={() => setDraft(campaign.assistant_id ?? null)}>
                 Reset
               </Button>
               <Button size="sm" isPending={save.isPending} onClick={() => save.mutate().catch(() => {})}>
-                Save process
+                Save assistant
               </Button>
             </>
           )
@@ -472,19 +473,19 @@ function CampaignProcessCard({ campaign, onSaved }) {
       />
       <div className="space-y-3 p-5">
         <ErrorState error={save.error} />
-        <ProcessSelect
+        <AssistantSelect
           value={draft}
           disabled={!hasRole('supervisor')}
           emptyLabel={
             campaign.agent_prompt || campaign.voice_agent_id
-              ? 'Its own instructions (set up before call processes)'
-              : 'Use the default process'
+              ? 'Its own instructions (set up before assistants)'
+              : 'Use the default assistant'
           }
           onChange={setDraft}
         />
-        {campaign.process_id && (
-          <Link to="/processes" className="text-xs font-medium underline">
-            Edit call processes
+        {campaign.assistant_id && (
+          <Link to="/assistants" className="text-xs font-medium underline">
+            Edit assistants
           </Link>
         )}
       </div>
@@ -538,26 +539,26 @@ function CampaignVoiceCard({ campaign, onSaved }) {
   );
 }
 
-function CampaignHandoffCard({ campaign, onSaved }) {
-  const [draft, setDraft] = useState(campaign.handoff_settings || null);
-  const stored = campaign.handoff_settings || null;
+function CampaignTransferCard({ campaign, onSaved }) {
+  const [draft, setDraft] = useState(campaign.transfer_settings || null);
+  const stored = campaign.transfer_settings || null;
   const changed = JSON.stringify(draft) !== JSON.stringify(stored);
   const engines = useQuery(({ signal }) => settingsApi.engines({ signal }));
   const engine = (engines.data || []).find((item) => item.provider === campaign.provider);
 
   const save = useMutation(
-    () => campaignsApi.update(campaign.id, { handoff_settings: handoffPayload(draft) }),
+    () => campaignsApi.update(campaign.id, { transfer_settings: transferPayload(draft) }),
     { onSuccess: onSaved },
   );
 
   return (
     <Card>
       <CardHeader
-        title="Hand off to a person"
+        title="Transfer call"
         description={
           stored
-            ? 'Where this campaign\'s agent may transfer the call. Applies to calls placed from now on.'
-            : "This campaign uses your organisation's hand-off destinations, if any."
+            ? 'Where this campaign\'s assistant may transfer the call. Applies to calls placed from now on.'
+            : "This campaign uses your organisation's transfer destinations, if any."
         }
         actions={
           changed && (
@@ -568,10 +569,10 @@ function CampaignHandoffCard({ campaign, onSaved }) {
               <Button
                 size="sm"
                 isPending={save.isPending}
-                disabled={draft && !handoffComplete(draft)}
+                disabled={draft && !transferComplete(draft)}
                 onClick={() => save.mutate().catch(() => {})}
               >
-                Save hand-off
+                Save transfers
               </Button>
             </>
           )
@@ -579,9 +580,9 @@ function CampaignHandoffCard({ campaign, onSaved }) {
       />
       <div className="space-y-4 p-5">
         <ErrorState error={save.error} />
-        <HandoffEditor
+        <TransferEditor
           provider={campaign.provider}
-          supportsWarm={engine ? engine.supports_warm_handoff : true}
+          supportsWarm={engine ? engine.supports_warm_transfer : true}
           value={draft}
           onChange={setDraft}
         />
@@ -697,7 +698,7 @@ function CreateCampaignDialog({ open, onClose, onCreated }) {
     name: '',
     description: '',
     provider: '',
-    process_id: null,
+    assistant_id: null,
     max_concurrent_calls: 5,
     calls_per_minute: 20,
     max_attempts: 3,
@@ -708,10 +709,10 @@ function CreateCampaignDialog({ open, onClose, onCreated }) {
   });
 
   const available = settings.data?.available_voice_providers || [];
-  const vapiReady = available.includes('vapi');
-  // Vapi stays in the menu before a key is saved. An empty menu is what an
-  // operator hits the first time they open this field.
-  const choices = vapiReady ? available : [...available, 'vapi'];
+  const studioReady = available.includes(ENGINE.STUDIO);
+  // The Studio engine stays in the menu before it is connected. An empty menu
+  // is what an operator hits the first time they open this field.
+  const choices = studioReady ? available : [...available, ENGINE.STUDIO];
   const provider = form.provider || available[0] || '';
   const { mutate, isPending, error } = useMutation(
     () =>
@@ -721,8 +722,8 @@ function CreateCampaignDialog({ open, onClose, onCreated }) {
         calling_window_start: `${form.calling_window_start}:00`,
         calling_window_end: `${form.calling_window_end}:00`,
         description: form.description || undefined,
-        // Omitted rather than null, so the organisation's default process applies.
-        process_id: form.process_id ?? undefined,
+        // Omitted rather than null, so the organisation's default assistant applies.
+        assistant_id: form.assistant_id ?? undefined,
       }),
     {
       onSuccess: (campaign) => {
@@ -745,7 +746,7 @@ function CreateCampaignDialog({ open, onClose, onCreated }) {
     <Dialog
       open={open}
       onClose={onClose}
-      title="New campaign"
+      title="Create campaign"
       description="It is created paused. Nothing is called until you start it."
       footer={
         <>
@@ -755,7 +756,7 @@ function CreateCampaignDialog({ open, onClose, onCreated }) {
           <Button
             isPending={isPending}
             disabled={
-              !form.name || !provider || (form.handoff_settings && !handoffComplete(form.handoff_settings))
+              !form.name || !provider || (form.transfer_settings && !transferComplete(form.transfer_settings))
             }
             onClick={() => mutate().catch(() => {})}
           >
@@ -771,7 +772,7 @@ function CreateCampaignDialog({ open, onClose, onCreated }) {
           <ErrorState
             error={{
               message:
-                'No voice provider is configured. Add a Vapi API key under Settings, or ask an administrator to enable SignalWire.',
+                'No voice engine is connected yet. An administrator can connect one under Settings.',
               isNotConfigured: true,
             }}
           />
@@ -793,30 +794,30 @@ function CreateCampaignDialog({ open, onClose, onCreated }) {
           />
         </Field>
 
-        <Field label="Voice provider" required>
+        <Field label="Voice engine" required>
           <Select
             value={provider}
             onChange={(event) => setForm({ ...form, provider: event.target.value })}
           >
-            {!provider && <option value="">Choose a provider</option>}
+            {!provider && <option value="">Choose an engine</option>}
             {choices.map((option) => (
-              <option key={option} value={option} disabled={option === 'vapi' && !vapiReady}>
-                {option === 'vapi' && !vapiReady
-                  ? 'Vapi — add the API key in Settings'
-                  : labelFor(PROVIDER_LABELS, option)}
+              <option key={option} value={option} disabled={option === ENGINE.STUDIO && !studioReady}>
+                {option === ENGINE.STUDIO && !studioReady
+                  ? `${ENGINE_LABELS[ENGINE.STUDIO]} — connect it in Settings`
+                  : labelFor(ENGINE_LABELS, option)}
               </option>
             ))}
           </Select>
         </Field>
 
         <Field
-          label="Call process"
-          hint="What the agent says and what it must find out. Manage processes under Call processes."
+          label="Assistant"
+          hint="The assistant that runs these calls. Manage them under Assistants."
         >
-          <ProcessSelect
-            value={form.process_id}
-            emptyLabel="Use the default process"
-            onChange={(process_id) => setForm({ ...form, process_id })}
+          <AssistantSelect
+            value={form.assistant_id}
+            emptyLabel="Use the default assistant"
+            onChange={(assistant_id) => setForm({ ...form, assistant_id })}
           />
         </Field>
 

@@ -2,7 +2,7 @@
 
 Parsed strictly: a document of a version this worker does not understand is
 refused rather than half-read, because half-reading an agent is how a call
-goes out with the wrong script.
+goes out with the wrong system prompt.
 """
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ class Destination:
 
 
 @dataclass(frozen=True)
-class CaptureField:
+class StructuredOutput:
     key: str
     label: str
     type: str = "text"
@@ -76,9 +76,9 @@ class Agent:
     first_message: Optional[str]
     context: Mapping[str, str]
     voice: Optional[Voice]
-    handoff: tuple[Destination, ...]
-    capture: tuple[CaptureField, ...]
-    process_id: Optional[int] = None
+    transfer_destinations: tuple[Destination, ...]
+    structured_outputs: tuple[StructuredOutput, ...]
+    assistant_id: Optional[int] = None
 
 
 @dataclass(frozen=True)
@@ -138,7 +138,7 @@ def parse(document: Mapping[str, Any]) -> Job:
             speaker_boost=voice_doc.get("speaker_boost"),
         )
 
-    handoff = tuple(
+    transfer_destinations = tuple(
         Destination(
             label=str(item["label"]),
             target=str(item["target"]),
@@ -146,18 +146,18 @@ def parse(document: Mapping[str, Any]) -> Job:
             warm=bool(item.get("warm")),
             message=item.get("message"),
         )
-        for item in agent_doc.get("handoff") or ()
+        for item in agent_doc.get("transfer_destinations") or ()
         if isinstance(item, Mapping) and item.get("label") and item.get("target")
     )
-    capture = tuple(
-        CaptureField(
+    structured_outputs = tuple(
+        StructuredOutput(
             key=str(item["key"]),
             label=str(item.get("label") or item["key"]),
             type=str(item.get("type") or "text"),
             options=tuple(str(option) for option in item.get("options") or ()),
             description=item.get("description"),
         )
-        for item in agent_doc.get("capture") or ()
+        for item in agent_doc.get("structured_outputs") or ()
         if isinstance(item, Mapping) and item.get("key")
     )
     agent = Agent(
@@ -165,9 +165,9 @@ def parse(document: Mapping[str, Any]) -> Job:
         first_message=(str(agent_doc.get("first_message") or "").strip() or None),
         context={str(k): str(v) for k, v in (agent_doc.get("context") or {}).items()},
         voice=voice,
-        handoff=handoff,
-        capture=capture,
-        process_id=agent_doc.get("process_id"),
+        transfer_destinations=transfer_destinations,
+        structured_outputs=structured_outputs,
+        assistant_id=agent_doc.get("assistant_id"),
     )
 
     dial = None

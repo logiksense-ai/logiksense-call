@@ -36,6 +36,7 @@ from typing import Any, Mapping, Optional
 
 import httpx
 
+from app.core import brand
 from app.core.errors import ProviderError, ProviderNotConfiguredError, ValidationError
 from app.core.phone import normalise_phone
 from app.core.ratelimit import CRAZYTEL_PER_TENANT, limiter
@@ -55,6 +56,8 @@ logger = logging.getLogger(__name__)
 
 BASE_URL = "https://www.crazytel.io/api"
 PROVIDER_LABEL = "Crazytel"
+#: What customers call this carrier; its own name never reaches them.
+NETWORK = brand.network_name(Provider.CRAZYTEL)
 
 #: The carrier's published account-wide ceiling, for reference. What this
 #: adapter actually holds itself to is ``CRAZYTEL_PER_TENANT``, set a little
@@ -134,7 +137,7 @@ class CrazytelProvider:
         key = (credentials.api_key or "").strip()
         if not key:
             raise ProviderNotConfiguredError(
-                "No Crazytel API key is configured. Add one under Settings "
+                "No Crazytel API key is configured. Add one under Org settings "
                 "before buying Australian numbers.",
                 provider=PROVIDER_LABEL,
             )
@@ -172,14 +175,14 @@ class CrazytelProvider:
                 )
         except httpx.HTTPError as exc:
             raise ProviderError(
-                "Could not reach Crazytel. Try again shortly.",
+                f"Could not reach the {NETWORK}. Try again shortly.",
                 provider=PROVIDER_LABEL,
                 upstream=str(exc),
             ) from exc
 
         if response.status_code == 401:
             raise ProviderError(
-                "The Crazytel API key was rejected. Check it under Settings.",
+                "The Crazytel API key was rejected. Check it under Org settings.",
                 provider=PROVIDER_LABEL,
                 upstream=response.text[:500],
             )
@@ -192,7 +195,7 @@ class CrazytelProvider:
             )
         if response.status_code == 429:
             raise ProviderError(
-                f"Crazytel is rate limiting this account "
+                f"The {NETWORK} is rate limiting this account "
                 f"({RATE_LIMIT_PER_MINUTE} requests a minute). Try again shortly.",
                 provider=PROVIDER_LABEL,
                 upstream=response.text[:500],
@@ -219,7 +222,7 @@ class CrazytelProvider:
             return response.json()
         except ValueError as exc:
             raise ProviderError(
-                "Crazytel returned a response that could not be read.",
+                f"The {NETWORK} returned a response that could not be read.",
                 provider=PROVIDER_LABEL,
                 upstream=response.text[:500],
             ) from exc
@@ -229,7 +232,7 @@ class CrazytelProvider:
         country = (query.country or "AU").strip().upper()
         if country not in SUPPORTED_COUNTRIES:
             raise ValidationError(
-                f"Crazytel sells numbers in {' and '.join(SUPPORTED_COUNTRIES)}, "
+                f"The {NETWORK} sells numbers in {' and '.join(SUPPORTED_COUNTRIES)}, "
                 f"not {country}."
             )
 
@@ -268,8 +271,8 @@ class CrazytelProvider:
         """
         if registration is None:
             raise ValidationError(
-                "Crazytel requires a registered service address and account "
-                "holder before a number can be bought. Add them under Settings."
+                f"The {NETWORK} requires a registered service address and account "
+                "holder before a number can be bought. Add them under Org settings."
             )
 
         did = _did(phone_number)
@@ -297,8 +300,8 @@ class CrazytelProvider:
                 return owned
 
         raise ProviderError(
-            "Crazytel accepted the purchase but does not list the number as "
-            "owned yet. Check the Crazytel portal before retrying.",
+            f"The {NETWORK} accepted the purchase but does not list the number as "
+            "owned yet. Sync your numbers in a few minutes rather than buying it again.",
             provider=PROVIDER_LABEL,
         )
 
@@ -390,7 +393,7 @@ class CrazytelProvider:
         code = (country or "AU").strip().upper()
         if code not in STATES_BY_COUNTRY:
             raise ValidationError(
-                f"Crazytel sells numbers in {' and '.join(SUPPORTED_COUNTRIES)}, not {code}."
+                f"The {NETWORK} sells numbers in {' and '.join(SUPPORTED_COUNTRIES)}, not {code}."
             )
         return list(STATES_BY_COUNTRY[code])
 
@@ -458,17 +461,16 @@ class CrazytelProvider:
             )
         except ProviderError as exc:
             if "verif" in (exc.upstream or "").lower() or "caller" in (exc.upstream or "").lower():
+                reason = str(exc).removeprefix(f"{_REJECTED}: ").rstrip(". ")
                 raise ValidationError(
-                    f"Crazytel will not use {caller_id_number} as a caller ID: "
-                    f"{str(exc).removeprefix('Crazytel rejected the request: ')} "
-                    "A number bought on the account counts as verified; any other "
-                    "number must be verified in the Crazytel portal first, as "
-                    "their API has no endpoint for that."
+                    f"The {NETWORK} will not use {caller_id_number} as a caller ID "
+                    f"({reason}). A number bought here counts as verified, so use "
+                    "one of those as the caller ID instead."
                 ) from exc
             raise
         if not isinstance(payload, Mapping) or not payload.get("id"):
             raise ProviderError(
-                "Crazytel accepted the trunk but returned no identifier.",
+                f"The {NETWORK} accepted the trunk but returned no identifier.",
                 provider=PROVIDER_LABEL,
                 upstream=str(payload)[:500],
             )
@@ -563,7 +565,7 @@ def _e164(value: Any, country: Optional[str]) -> str:
     if fallback.is_valid and fallback.e164:
         return fallback.e164
     raise ProviderError(
-        f"Crazytel returned a number that could not be read: {raw[:32]}",
+        f"The {NETWORK} returned a number that could not be read: {raw[:32]}",
         provider=PROVIDER_LABEL,
     )
 
@@ -593,7 +595,7 @@ def _readable(items: list[dict], mapper, *, what: str) -> list:
             )
     if not readable and unreadable:
         raise ProviderError(
-            f"Crazytel returned {len(unreadable)} {what} number(s) that could not be "
+            f"The {NETWORK} returned {len(unreadable)} {what} number(s) that could not be "
             f"read, for example {unreadable[0]}. None can be used.",
             provider=PROVIDER_LABEL,
             upstream=", ".join(unreadable),
@@ -663,11 +665,14 @@ def _created_id(payload: Any, *, what: str) -> str:
     identifier = payload.get("id") if isinstance(payload, Mapping) else None
     if not identifier:
         raise ProviderError(
-            f"Crazytel accepted the {what} but returned no identifier.",
+            f"The {NETWORK} accepted the {what} but returned no identifier.",
             provider=PROVIDER_LABEL,
             upstream=str(payload)[:500],
         )
     return str(identifier)
+
+
+_REJECTED = f"The {NETWORK} rejected the request"
 
 
 def _readable_error(response: httpx.Response) -> str:
@@ -675,15 +680,15 @@ def _readable_error(response: httpx.Response) -> str:
     try:
         body = response.json()
     except ValueError:
-        return "Crazytel rejected the request."
+        return f"{_REJECTED}."
     if isinstance(body, Mapping):
         detail = body.get("detail") or body.get("message")
         if isinstance(detail, str) and detail.strip():
-            return f"Crazytel rejected the request: {detail.strip()[:300]}"
+            return f"{_REJECTED}: {detail.strip()[:300]}"
         # FastAPI-style validation errors arrive as a list of field problems.
         if isinstance(detail, list) and detail:
             first = detail[0]
             if isinstance(first, Mapping) and first.get("msg"):
                 field = ".".join(str(part) for part in (first.get("loc") or [])[-1:])
-                return f"Crazytel rejected the request: {field} {first['msg']}"[:300]
-    return "Crazytel rejected the request."
+                return f"{_REJECTED}: {field} {first['msg']}"[:300]
+    return f"{_REJECTED}."

@@ -68,7 +68,7 @@ class NumberAssignment(StrEnum):
 class NumberInboundPolicy(StrEnum):
     """What answers when someone rings one of our numbers.
 
-    ``AI`` — the organisation's agent, in its voice, with its hand-off
+    ``AI`` — the organisation's agent, in its voice, with its transfer
     destinations; the call is recorded like any other. ``PERSON`` — the
     assigned user's device (or a SIP address), for numbers that exist to reach
     a human. ``NONE`` — not in service. Nobody sits in a browser waiting for
@@ -89,7 +89,7 @@ class WebhookEvent(StrEnum):
     """
 
     CALL_COMPLETED = "call.completed"
-    CALL_HANDED_OFF = "call.handed_off"
+    CALL_TRANSFERRED = "call.transferred"
     CAMPAIGN_STARTED = "campaign.started"
     CAMPAIGN_PAUSED = "campaign.paused"
     CAMPAIGN_COMPLETED = "campaign.completed"

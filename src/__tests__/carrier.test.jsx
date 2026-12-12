@@ -14,14 +14,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  *     Australian carrier, which sells by state and number type. The carrier
  *     publishes what it honours; a control that would be silently dropped must
  *     not be rendered at all.
- *   - **What must exist first.** A Crazytel number cannot be bought until a
+ *   - **What must exist first.** An Australian network number cannot be bought until a
  *     service address and account holder are registered, because the address is
  *     what emergency services are given. Finding that out from the carrier's
  *     rejection, after clicking Buy, is not good enough.
  */
 
 vi.mock('../api/endpoints', () => ({
-  processes: { list: vi.fn().mockResolvedValue([]), get: vi.fn(), variables: vi.fn().mockResolvedValue([]) },
+  assistants: { list: vi.fn().mockResolvedValue([]), get: vi.fn(), variables: vi.fn().mockResolvedValue([]) },
   auth: { listUsers: vi.fn() },
   numbers: {
     list: vi.fn(),
@@ -54,7 +54,7 @@ import NumbersPage from '../pages/NumbersPage';
 import CarrierRegistration from '../components/carrier/CarrierRegistration';
 
 const CRAZYTEL = {
-  provider: 'crazytel',
+  provider: 'australian',
   search_filters: ['country', 'state', 'city', 'number_type'],
   requires_registration: true,
   registered: true,
@@ -62,7 +62,7 @@ const CRAZYTEL = {
   number_types: ['geographic', 'mobile', 'special-rate', 'tollfree'],
 };
 const TWILIO = {
-  provider: 'twilio',
+  provider: 'international',
   search_filters: ['country', 'area_code'],
   requires_registration: false,
   registered: false,
@@ -81,7 +81,7 @@ function renderPage() {
 beforeEach(() => {
   vi.clearAllMocks();
   numbersApi.list.mockResolvedValue({ items: [], total: 0, limit: 25, offset: 0 });
-  numbersApi.providers.mockResolvedValue(['crazytel']);
+  numbersApi.providers.mockResolvedValue(['australian']);
   numbersApi.capabilities.mockResolvedValue(CRAZYTEL);
   carriersApi.states.mockResolvedValue(['NSW', 'VIC', 'QLD']);
   carriersApi.balance.mockResolvedValue(5);
@@ -102,7 +102,7 @@ describe('search controls follow the carrier', () => {
   });
 
   it('offers an area code for a carrier that sells that way', async () => {
-    numbersApi.providers.mockResolvedValue(['twilio']);
+    numbersApi.providers.mockResolvedValue(['international']);
     numbersApi.capabilities.mockResolvedValue(TWILIO);
 
     await openBuyDialog();
@@ -152,9 +152,10 @@ describe('money', () => {
     await openBuyDialog();
 
     const line = await screen.findByTestId('carrier-balance');
-    expect(line).toHaveTextContent(/Crazytel balance/);
+    expect(line).toHaveTextContent(/Australian network balance/);
+    expect(line).not.toHaveTextContent(/crazytel/i);
     expect(line).toHaveTextContent(/5\.00/);
-    expect(line).toHaveTextContent(/not from your platform wallet/i);
+    expect(line).toHaveTextContent(/not from your platform credit/i);
   });
 
   it('shows the setup fee beside the monthly fee', async () => {
@@ -171,7 +172,7 @@ describe('money', () => {
   it('keeps a bought-but-unconnected number visible and offers Connect', async () => {
     numbersApi.list.mockResolvedValue({
       items: [
-        { id: 7, phone_number: '+61255503000', provider: 'crazytel', country: 'AU', status: 'active', is_spare: false, assigned_to_user_id: null, assignment_type: null, bridged: false, inbound_policy: 'ai', health: null },
+        { id: 7, phone_number: '+61255503000', provider: 'australian', country: 'AU', status: 'active', is_spare: false, assigned_to_user_id: null, assignment_type: null, bridged: false, inbound_policy: 'ai', health: null },
       ],
       total: 1, limit: 25, offset: 0,
     });
@@ -189,7 +190,7 @@ describe('money', () => {
       { phone_number: '+61255503000', friendly_name: '', locality: 'Sydney', region: 'NSW', country: 'AU', monthly_cost: 7.95, capabilities: {} },
     ]);
     numbersApi.purchase.mockResolvedValue({
-      id: 7, phone_number: '+61255503000', provider: 'crazytel', bridged: false,
+      id: 7, phone_number: '+61255503000', provider: 'australian', bridged: false,
       connection_issue: 'Vapi rejected the trunk credential.',
     });
 
@@ -205,7 +206,7 @@ describe('money', () => {
 
 describe('number detail for a transport-only carrier', () => {
   const row = (bridged) => ({
-    id: 7, phone_number: '+61370109710', provider: 'crazytel', country: 'AU', locality: 'Melbourne',
+    id: 7, phone_number: '+61370109710', provider: 'australian', country: 'AU', locality: 'Melbourne',
     status: 'active', is_spare: false, assigned_to_user_id: null, assignment_type: null,
     bridged, inbound_policy: 'ai', health: null,
   });
@@ -277,7 +278,7 @@ describe('registering with the carrier', () => {
 
     render(
       <StrictMode>
-        <CarrierRegistration provider="crazytel" />
+        <CarrierRegistration provider="australian" />
       </StrictMode>,
     );
 
@@ -294,7 +295,7 @@ describe('registering with the carrier', () => {
 
     render(
       <StrictMode>
-        <CarrierRegistration provider="crazytel" />
+        <CarrierRegistration provider="australian" />
       </StrictMode>,
     );
 
@@ -317,7 +318,7 @@ describe('registering with the carrier', () => {
 
     render(
       <StrictMode>
-        <CarrierRegistration provider="crazytel" />
+        <CarrierRegistration provider="australian" />
       </StrictMode>,
     );
 
@@ -346,7 +347,7 @@ describe('registering with the carrier', () => {
 
     render(
       <StrictMode>
-        <CarrierRegistration provider="crazytel" />
+        <CarrierRegistration provider="australian" />
       </StrictMode>,
     );
 
@@ -362,7 +363,7 @@ describe('registering with the carrier', () => {
 
     render(
       <StrictMode>
-        <CarrierRegistration provider="crazytel" />
+        <CarrierRegistration provider="australian" />
       </StrictMode>,
     );
 
@@ -383,7 +384,7 @@ describe('registering with the carrier', () => {
 
     render(
       <StrictMode>
-        <CarrierRegistration provider="crazytel" />
+        <CarrierRegistration provider="australian" />
       </StrictMode>,
     );
 
